@@ -14,6 +14,41 @@
 //! Everything here is plain math with no ECS, so it is easy to unit test.
 use bevy::prelude::*;
 
+use crate::{ball::Ball, camera::PlayerCamera, input::TiltInput};
+use avian3d::prelude::ConstantLinearAcceleration;
+
+/// Applies each player's tilt to their ball's gravity.
+pub struct TiltPlugin;
+
+impl Plugin for TiltPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<TiltConfig>()
+            // Physics runs on a fixed clock (`FixedUpdate` and friends run a whole number of
+            // fixed-size steps per frame, so the simulation doesn't depend on frame rate).
+            // Forces belong on that same clock. Input is read once per frame in `PreUpdate` and
+            // held in `TiltInput`, so every fixed step in a frame sees the latest input.
+            .add_systems(FixedUpdate, apply_tilt_gravity);
+    }
+}
+
+/// Sets each ball's gravity from its player's tilt and camera direction.
+fn apply_tilt_gravity(
+    config: Res<TiltConfig>,
+    players: Query<&TiltInput>,
+    cameras: Query<&PlayerCamera>,
+    mut balls: Query<(&Ball, &mut ConstantLinearAcceleration)>,
+) {
+    for (ball, mut gravity) in &mut balls {
+        let tilt = players.get(ball.player).map(|i| i.tilt).unwrap_or_default();
+        // Tilt is relative to where the player's camera faces (no camera: face -Z).
+        let yaw = cameras
+            .iter()
+            .find(|c| c.player == ball.player)
+            .map_or(0.0, |c| c.yaw);
+        gravity.0 = tilted_gravity(tilt, yaw, &config);
+    }
+}
+
 /// Tunables for how tilting feels.
 #[derive(Resource, Clone, Debug)]
 pub struct TiltConfig {

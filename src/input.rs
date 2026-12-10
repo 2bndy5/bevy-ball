@@ -66,7 +66,7 @@ fn axis(keys: &ButtonInput<KeyCode>, positive: &[KeyCode], negative: &[KeyCode])
     (pressed(positive) as i8 - pressed(negative) as i8) as f32
 }
 
-fn read_player_input(
+pub fn read_player_input(
     keys: Option<Res<ButtonInput<KeyCode>>>,
     gamepads: Query<(Entity, &Gamepad)>,
     config: Res<TiltConfig>,

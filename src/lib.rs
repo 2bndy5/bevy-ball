@@ -8,6 +8,8 @@
 //! quick tour of the game.
 use bevy::prelude::*;
 
+pub mod ball;
+pub mod camera;
 pub mod input;
 pub mod level;
 pub mod minigames;
@@ -15,9 +17,12 @@ pub mod state;
 pub mod tilt;
 
 use avian3d::prelude::*;
+use ball::BallPlugin;
+use camera::CameraPlugin;
 use input::PlayerInputPlugin;
 use level::LevelPlugin;
 use state::StatePlugin;
+use tilt::TiltPlugin;
 
 /// The command-line flag that writes TrenchBroom's game config for bevy-ball, then exits.
 pub const WRITE_TRENCHBROOM_CONFIG_FLAG: &str = "--write-trenchbroom-config";
@@ -36,8 +41,8 @@ pub fn run() {
     }))
     // Avian's physics; it steps in Bevy's fixed-timestep schedules.
     .add_plugins(PhysicsPlugins::default())
-    .add_plugins((LevelPlugin, GamePlugin))
-    .add_systems(Startup, spawn_overview_camera);
+    .add_plugins((LevelPlugin, GamePlugin, ball::ball_assets_plugin))
+    .add_systems(Startup, spawn_sun);
 
     #[cfg(not(target_family = "wasm"))]
     if std::env::args().any(|arg| arg == WRITE_TRENCHBROOM_CONFIG_FLAG) {
@@ -69,6 +74,15 @@ pub fn run() {
         .add_systems(Update, dev::screenshot_then_exit);
     }
 
+    #[cfg(not(target_family = "wasm"))]
+    if let Some(tilt) = std::env::var("BEVY_BALL_DEV_TILT")
+        .ok()
+        .and_then(|v| dev::parse_tilt(&v))
+    {
+        app.insert_resource(dev::ForcedTilt(tilt))
+            .add_systems(PreUpdate, dev::force_tilt.after(input::read_player_input));
+    }
+
     app.run();
 }
 
@@ -90,6 +104,22 @@ mod dev {
         pub taken: bool,
     }
 
+    /// With `BEVY_BALL_DEV_TILT=x,y` set, player 0's tilt is held at that value, for checking
+    /// how the ball and camera respond without touching the controls.
+    #[derive(Resource)]
+    pub struct ForcedTilt(pub Vec2);
+
+    pub fn parse_tilt(value: &str) -> Option<Vec2> {
+        let (x, y) = value.split_once(',')?;
+        Some(Vec2::new(x.trim().parse().ok()?, y.trim().parse().ok()?))
+    }
+
+    pub fn force_tilt(forced: Res<ForcedTilt>, mut inputs: Query<&mut crate::input::TiltInput>) {
+        for mut input in &mut inputs {
+            input.tilt = forced.0;
+        }
+    }
+
     pub fn screenshot_then_exit(
         time: Res<Time>,
         mut state: ResMut<ScreenshotThenExit>,
@@ -108,13 +138,8 @@ mod dev {
     }
 }
 
-/// A fixed camera looking down the first level, with a sun.
-// TODO(task 5): replaced by the chase camera.
-fn spawn_overview_camera(mut commands: Commands) {
-    commands.spawn((
-        Camera3d::default(),
-        Transform::from_xyz(0.0, 6.0, 3.0).looking_at(Vec3::new(0.0, 0.0, -5.0), Vec3::Y),
-    ));
+/// Sunlight, with shadows (they help judge where the ball is).
+fn spawn_sun(mut commands: Commands) {
     commands.spawn((
         DirectionalLight {
             shadow_maps_enabled: true,
@@ -131,7 +156,13 @@ pub struct GamePlugin;
 
 impl Plugin for GamePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((StatePlugin, PlayerInputPlugin));
+        app.add_plugins((
+            StatePlugin,
+            PlayerInputPlugin,
+            TiltPlugin,
+            BallPlugin,
+            CameraPlugin,
+        ));
     }
 }
 

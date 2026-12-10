@@ -17,7 +17,11 @@ fn bordered(fill: [u8; 3], border: [u8; 3]) -> RgbImage {
 /// A checkerboard of `cell`-pixel squares.
 fn checker(a: [u8; 3], b: [u8; 3], cell: u32) -> RgbImage {
     RgbImage::from_fn(SIZE, SIZE, |x, y| {
-        Rgb(if (x / cell + y / cell).is_multiple_of(2) { a } else { b })
+        Rgb(if (x / cell + y / cell).is_multiple_of(2) {
+            a
+        } else {
+            b
+        })
     })
 }
 
