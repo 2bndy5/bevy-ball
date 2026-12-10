@@ -47,6 +47,10 @@ pub enum OriginalPhase {
 #[derive(Resource, Debug, Clone)]
 pub struct Run(pub RunState);
 
+/// The current level's title (from its `worldspawn`).
+#[derive(Resource, Debug, Clone, Default)]
+pub struct LevelTitle(pub String);
+
 /// Ask to play the current level again.
 #[derive(Event, Debug, Clone, Copy)]
 pub struct RetryLevel;
@@ -114,6 +118,7 @@ fn start_run(
         settings.time_limit,
         settings.coins_required,
     )));
+    commands.insert_resource(LevelTitle(settings.title.clone()));
     next_phase.set(OriginalPhase::Running);
 
     for goal in children.iter_descendants(root) {

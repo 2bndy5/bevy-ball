@@ -10,6 +10,7 @@ use bevy::prelude::*;
 
 pub mod ball;
 pub mod camera;
+pub mod hud;
 pub mod input;
 pub mod level;
 pub mod minigames;
@@ -19,6 +20,7 @@ pub mod tilt;
 use avian3d::prelude::*;
 use ball::BallPlugin;
 use camera::CameraPlugin;
+use hud::HudPlugin;
 use input::PlayerInputPlugin;
 use level::LevelPlugin;
 use minigames::original::OriginalPlugin;
@@ -164,6 +166,7 @@ impl Plugin for GamePlugin {
             BallPlugin,
             CameraPlugin,
             OriginalPlugin,
+            HudPlugin,
         ));
     }
 }
