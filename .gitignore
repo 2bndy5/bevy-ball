@@ -1,2 +1,5 @@
 /target
 /.superpowers
+# wasm build output (`nur wasm`); index.html and restart-audio-context.js are tracked
+/wasm/bevy_game*
+/wasm/assets

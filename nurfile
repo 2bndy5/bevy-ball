@@ -1,0 +1,110 @@
+
+# Dev tasks for bevy-ball, run with `nur <task>` (https://nur-taskrunner.github.io).
+# Written in nushell so they work the same on Windows, Linux and macOS.
+
+# A helper function to display the command being executed.
+#
+# This also prints the elapsed time the command took to execute.
+export def --wrapped run-cmd [...cmd: string] {
+    let app = if (
+        ($cmd | first) == "cargo"
+    ) {
+        ($cmd | first 2) | str join ' '
+    } else {
+        ($cmd | first)
+    }
+    print $"(ansi blue)\nRunning(ansi reset) ($cmd | str join ' ')"
+    let elapsed = timeit {|| ^($cmd | first) ...($cmd | skip 1)} # spell-checker: disable-line
+    print $"(ansi magenta)($app) took ($elapsed)(ansi reset)"
+}
+
+
+# Build and run the game
+def "nur run" [
+    --release (-r), # build with optimizations
+] {
+    mut cmd = [cargo run]
+    if $release {
+        $cmd = $cmd | append "--release"
+    }
+    run-cmd ...$cmd
+}
+
+
+# Run the tests
+def "nur test" [] {
+    run-cmd cargo test
+}
+
+
+# Build rust API docs
+def "nur docs" [
+    --open (-o), # open the built docs in the default browser
+] {
+    mut cmd = [
+        "cargo",
+        "doc",
+        "--no-deps",
+    ]
+    if $open {
+        $cmd = $cmd | append "--open"
+    }
+    run-cmd ...$cmd
+}
+
+
+# Run clippy and rustfmt
+export def "nur lint" [
+    --check (-c), # Only check, do not fix
+] {
+    mut clippy = [cargo clippy --all-targets --all-features]
+    if $check {
+        $clippy = $clippy | append [-- -D warnings]
+    } else {
+        $clippy = $clippy | append [--fix --allow-dirty --allow-staged]
+    }
+    run-cmd ...$clippy
+    mut fmt = [cargo fmt]
+    if $check {
+        $fmt = $fmt | append "--check"
+    }
+    run-cmd ...$fmt
+}
+
+
+# Build the web (wasm) version into the `wasm/` folder
+def "nur wasm" [
+    --serve (-s), # serve `wasm/` on http://localhost:8080 afterwards
+] {
+    run-cmd rustup target add wasm32-unknown-unknown
+    run-cmd cargo build --release --target wasm32-unknown-unknown
+
+    # wasm-bindgen-cli must match the wasm-bindgen crate version exactly.
+    let version = (
+        open Cargo.lock
+        | get package
+        | where name == "wasm-bindgen"
+        | first
+        | get version
+    )
+    let installed = try { ^wasm-bindgen --version | str trim | split row ' ' | last } catch { "" }
+    if $installed != $version {
+        run-cmd cargo install $"wasm-bindgen-cli@($version)" --locked
+    }
+    (
+        run-cmd wasm-bindgen --no-typescript --out-name bevy_game --out-dir wasm
+        --target web target/wasm32-unknown-unknown/release/bevy-ball.wasm
+    )
+    rm -rf wasm/assets
+    cp -r assets wasm/assets
+
+    if $serve {
+        if (which miniserve | is-not-empty) {
+            run-cmd miniserve wasm --index index.html --port 8080
+        } else if (which basic-http-server | is-not-empty) {
+            run-cmd basic-http-server wasm --addr 127.0.0.1:8080
+        } else {
+            print "Install a static file server to serve the build, e.g. `cargo install miniserve`."
+        }
+    }
+}

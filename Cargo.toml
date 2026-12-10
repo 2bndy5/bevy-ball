@@ -1,0 +1,27 @@
+[package]
+name = "bevy-ball"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0 OR MIT"
+description = "An original tilt-the-world ball-rolling game with mini-games, made with Bevy."
+repository = "https://github.com/2bndy5/bevy-ball"
+
+[dependencies]
+bevy = "0.20"
+# Physics: rigid bodies, colliders, contacts. Avian is ECS-native, so physics state lives in
+# ordinary components we can query.
+avian3d = "0.8"
+# Loads TrenchBroom `.map` levels as Bevy scenes; `avian_f32` builds Avian colliders from brushes.
+bevy_trenchbroom = { version = "0.16", features = ["avian_f32"] }
+
+[dev-dependencies]
+# Parses `.map` text so tests can validate shipped levels without running the game.
+quake-map = "0.6"
+
+# Bevy is slow when built without optimizations. Lightly optimize our own code (fast rebuilds)
+# and fully optimize dependencies (they rarely rebuild). See https://bevy.org/learn/quick-start
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3

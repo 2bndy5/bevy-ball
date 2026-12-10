@@ -1,0 +1,26 @@
+version: "0.2"
+ignorePaths:
+  - "assets/**/*.map"
+  - "LICENSE-*"
+  - "Cargo.lock"
+words:
+  - avian
+  - bindgen
+  - bndy
+  - CFLAGS
+  - clippy
+  - Despawn
+  - deadzone
+  - lerp
+  - mise
+  - msvc
+  - nurfile
+  - nushell
+  - rustup
+  - slerp
+  - srgb
+  - tomllib
+  - trenchbroom
+  - trimesh
+  - volname
+  - worldspawn
