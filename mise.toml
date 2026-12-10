@@ -1,0 +1,4 @@
+# Dev tools for this project, installed by `mise install` (https://mise.jdx.dev).
+# These are prebuilt binaries, so nothing is compiled from source.
+[tools]
+miniserve = "latest" # static file server for `nur wasm --serve`

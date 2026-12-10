@@ -31,6 +31,8 @@ You need:
   (`cargo install nur`). nur embeds nushell; a standalone `nu` (for example from [mise]) is
   handy too.
 - [TrenchBroom] 2026.2, to make or edit levels.
+- Optional: [mise], then `mise install` in this folder for the prebuilt dev tools pinned in
+  `mise.toml` (currently miniserve, used by `nur wasm --serve`).
 
 Tasks (see `nurfile`):
 

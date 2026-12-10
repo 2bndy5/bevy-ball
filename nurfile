@@ -100,12 +100,14 @@ def "nur wasm" [
     cp -r assets wasm/assets
 
     if $serve {
+        let args = [wasm --index index.html --port 8080]
         if (which miniserve | is-not-empty) {
-            run-cmd miniserve wasm --index index.html --port 8080
-        } else if (which basic-http-server | is-not-empty) {
-            run-cmd basic-http-server wasm --addr 127.0.0.1:8080
+            run-cmd miniserve ...$args
+        } else if (which mise | is-not-empty) {
+            # miniserve is pinned in mise.toml; `mise exec` installs it on first use.
+            run-cmd mise exec -- miniserve ...$args
         } else {
-            print "Install a static file server to serve the build, e.g. `cargo install miniserve`."
+            print "Install mise (https://mise.jdx.dev) or miniserve to serve the build."
         }
     }
 }
