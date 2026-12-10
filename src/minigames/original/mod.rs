@@ -1,0 +1,403 @@
+//! The "original" mini-game: tilt to the goal, collecting enough coins to open it, before the
+//! clock runs out.
+//!
+//! The rules themselves are plain data in [`run`]; this module connects them to the game world:
+//! collision messages from Avian become coins, goals and falls; a clock ticks; and when the
+//! attempt ends, the [`OriginalPhase`] moves to [`OriginalPhase::Results`] until the player
+//! retries or moves on.
+use std::collections::HashSet;
+
+use avian3d::prelude::*;
+use bevy::prelude::*;
+use bevy_trenchbroom::physics::SceneCollidersReady;
+
+use crate::{
+    ball::Ball,
+    level::{
+        Coin, CurrentLevel, FallZone, Goal, LevelBounds, LevelRoot, LevelSet, LevelSets,
+        Worldspawn, despawn_level, spawn_level,
+    },
+    state::MiniGame,
+};
+
+mod run;
+
+pub use run::{FailReason, Outcome, RunState, fell_below};
+
+/// How far below the level's lowest solid point the ball must drop to count as fallen, in
+/// metres.
+const FALL_MARGIN: f32 = 3.0;
+
+/// Where a game of "original" is at.
+///
+/// A [`SubStates`] of [`MiniGame::Original`]: it only exists while "original" is being played,
+/// and starts at its default ([`OriginalPhase::Running`]) each time "original" starts.
+#[derive(SubStates, Default, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[source(MiniGame = MiniGame::Original)]
+pub enum OriginalPhase {
+    /// Rolling: the clock is running.
+    #[default]
+    Running,
+    /// The attempt is over; showing how it went until the player retries or moves on.
+    Results,
+}
+
+/// The attempt in progress. Inserted once a level's colliders are ready (so the clock doesn't
+/// run while the level is still loading).
+#[derive(Resource, Debug, Clone)]
+pub struct Run(pub RunState);
+
+/// Ask to play the current level again.
+#[derive(Event, Debug, Clone, Copy)]
+pub struct RetryLevel;
+
+/// Ask to play the next level (after the last, back to the first).
+#[derive(Event, Debug, Clone, Copy)]
+pub struct NextLevel;
+
+/// Marks the light that floats over a goal, red while locked and green once open.
+#[derive(Component)]
+struct GoalBeacon;
+
+pub struct OriginalPlugin;
+
+impl Plugin for OriginalPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_sub_state::<OriginalPhase>()
+            .add_observer(start_run)
+            .add_observer(retry_level)
+            .add_observer(next_level)
+            .add_systems(
+                Update,
+                // `.chain()` runs these in order every frame: first apply what happened, then
+                // the clock, so a goal on the last frame still wins (see `RunState`).
+                (
+                    handle_contacts,
+                    check_fell_below,
+                    tick_clock,
+                    finish_when_over,
+                )
+                    .chain()
+                    .run_if(in_state(OriginalPhase::Running)),
+            )
+            .add_systems(
+                Update,
+                show_goal_lock.run_if(resource_exists_and_changed::<Run>),
+            )
+            .add_systems(
+                Update,
+                results_input.run_if(in_state(OriginalPhase::Results)),
+            );
+    }
+}
+
+/// When a level is ready, start an attempt with its settings, and put a beacon over each goal.
+fn start_run(
+    ready: On<SceneCollidersReady>,
+    level_roots: Query<(), With<LevelRoot>>,
+    children: Query<&Children>,
+    worldspawns: Query<&Worldspawn>,
+    goals: Query<(&Collider, &GlobalTransform), With<Goal>>,
+    mut next_phase: ResMut<NextState<OriginalPhase>>,
+    mut commands: Commands,
+) {
+    let root = ready.scene_root_entity;
+    if !level_roots.contains(root) {
+        return;
+    }
+    let settings = children
+        .iter_descendants(root)
+        .find_map(|entity| worldspawns.get(entity).ok())
+        .cloned()
+        .unwrap_or_default();
+    commands.insert_resource(Run(RunState::new(
+        settings.time_limit,
+        settings.coins_required,
+    )));
+    next_phase.set(OriginalPhase::Running);
+
+    for goal in children.iter_descendants(root) {
+        let Ok((collider, transform)) = goals.get(goal) else {
+            continue;
+        };
+        let (_, rotation, translation) = transform.to_scale_rotation_translation();
+        let aabb = collider.aabb(translation, rotation, 0.0);
+        let top_centre = Vec3::new(
+            (aabb.min.x + aabb.max.x) / 2.0,
+            aabb.max.y + 0.5,
+            (aabb.min.z + aabb.max.z) / 2.0,
+        );
+        // A child of the level root, so it goes away with the level.
+        commands.entity(root).with_child((
+            Name::new("Goal beacon"),
+            GoalBeacon,
+            PointLight {
+                intensity: 60_000.0,
+                range: 6.0,
+                ..default()
+            },
+            Transform::from_translation(top_centre),
+        ));
+    }
+}
+
+/// Turns Avian's collision messages into coins, goals and falls.
+///
+/// Avian sends a [`CollisionStart`] message when two colliders start touching, if either has
+/// `CollisionEventsEnabled` (the ball does). Messages are read with a [`MessageReader`], which
+/// remembers what this system has already seen.
+fn handle_contacts(
+    mut contacts: MessageReader<CollisionStart>,
+    balls: Query<(), With<Ball>>,
+    coins: Query<&Coin>,
+    goals: Query<(), With<Goal>>,
+    fall_zones: Query<(), With<FallZone>>,
+    run: Option<ResMut<Run>>,
+    mut commands: Commands,
+) {
+    let Some(mut run) = run else {
+        contacts.clear();
+        return;
+    };
+    // Despawning goes through `Commands`, so it only happens after this system; remember which
+    // coins we took this frame so a second contact message can't count one twice.
+    let mut collected = HashSet::new();
+    for contact in contacts.read() {
+        let other = if balls.contains(contact.collider1) {
+            contact.collider2
+        } else if balls.contains(contact.collider2) {
+            contact.collider1
+        } else {
+            continue;
+        };
+        if let Ok(coin) = coins.get(other) {
+            if collected.insert(other) {
+                run.0.collect(coin.value);
+                commands.entity(other).despawn();
+            }
+        } else if goals.contains(other) {
+            run.0.reach_goal();
+        } else if fall_zones.contains(other) {
+            run.0.fall();
+        }
+    }
+}
+
+/// A ball far below the level has fallen off, even where there's no `fall_zone`.
+fn check_fell_below(
+    bounds: Option<Res<LevelBounds>>,
+    balls: Query<&Transform, With<Ball>>,
+    run: Option<ResMut<Run>>,
+) {
+    let (Some(bounds), Some(mut run)) = (bounds, run) else {
+        return;
+    };
+    if balls
+        .iter()
+        .any(|ball| fell_below(ball.translation.y, &bounds, FALL_MARGIN))
+    {
+        run.0.fall();
+    }
+}
+
+fn tick_clock(time: Res<Time>, run: Option<ResMut<Run>>) {
+    if let Some(mut run) = run {
+        run.0.tick(time.delta_secs());
+    }
+}
+
+fn finish_when_over(run: Option<Res<Run>>, mut next_phase: ResMut<NextState<OriginalPhase>>) {
+    if let Some(outcome) = run.as_ref().and_then(|run| run.0.outcome()) {
+        info!("Attempt over: {outcome:?}");
+        next_phase.set(OriginalPhase::Results);
+    }
+}
+
+/// Colours goal beacons by whether the goal is open.
+fn show_goal_lock(run: Res<Run>, mut beacons: Query<&mut PointLight, With<GoalBeacon>>) {
+    let color = if run.0.goal_unlocked() {
+        Color::srgb(0.2, 1.0, 0.4)
+    } else {
+        Color::srgb(1.0, 0.25, 0.2)
+    };
+    for mut light in &mut beacons {
+        light.color = color;
+    }
+}
+
+/// On the results screen: Enter / gamepad South moves on (or retries after a fail), R / gamepad
+/// East retries.
+fn results_input(
+    keys: Option<Res<ButtonInput<KeyCode>>>,
+    gamepads: Query<&Gamepad>,
+    run: Option<Res<Run>>,
+    mut commands: Commands,
+) {
+    let pressed = |key: KeyCode, button: GamepadButton| {
+        keys.as_ref().is_some_and(|keys| keys.just_pressed(key))
+            || gamepads.iter().any(|pad| pad.just_pressed(button))
+    };
+    let won = run.is_some_and(|run| matches!(run.0.outcome(), Some(Outcome::Won { .. })));
+    if pressed(KeyCode::KeyR, GamepadButton::East) {
+        commands.trigger(RetryLevel);
+    } else if pressed(KeyCode::Enter, GamepadButton::South) {
+        if won {
+            commands.trigger(NextLevel);
+        } else {
+            commands.trigger(RetryLevel);
+        }
+    }
+}
+
+/// Everything needed to swap the level being played.
+#[allow(clippy::too_many_arguments)]
+fn restart(
+    commands: &mut Commands,
+    asset_server: &AssetServer,
+    sets: &LevelSets,
+    set_assets: &Assets<LevelSet>,
+    current: CurrentLevel,
+    roots: &Query<Entity, With<LevelRoot>>,
+    balls: &Query<Entity, With<Ball>>,
+    next_phase: &mut NextState<OriginalPhase>,
+) {
+    despawn_level(commands, roots);
+    for ball in balls {
+        commands.entity(ball).despawn();
+    }
+    commands.remove_resource::<Run>();
+    spawn_level(commands, asset_server, sets, set_assets, current);
+    next_phase.set(OriginalPhase::Running);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn retry_level(
+    _retry: On<RetryLevel>,
+    mut commands: Commands,
+    asset_server: Res<AssetServer>,
+    sets: Res<LevelSets>,
+    set_assets: Res<Assets<LevelSet>>,
+    current: Res<CurrentLevel>,
+    roots: Query<Entity, With<LevelRoot>>,
+    balls: Query<Entity, With<Ball>>,
+    mut next_phase: ResMut<NextState<OriginalPhase>>,
+) {
+    restart(
+        &mut commands,
+        &asset_server,
+        &sets,
+        &set_assets,
+        *current,
+        &roots,
+        &balls,
+        &mut next_phase,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn next_level(
+    _next: On<NextLevel>,
+    mut commands: Commands,
+    asset_server: Res<AssetServer>,
+    sets: Res<LevelSets>,
+    set_assets: Res<Assets<LevelSet>>,
+    mut current: ResMut<CurrentLevel>,
+    roots: Query<Entity, With<LevelRoot>>,
+    balls: Query<Entity, With<Ball>>,
+    mut next_phase: ResMut<NextState<OriginalPhase>>,
+) {
+    let count = sets
+        .0
+        .get(&current.mini_game)
+        .and_then(|handle| set_assets.get(handle))
+        .map_or(1, |set| set.levels.len().max(1));
+    current.index = (current.index + 1) % count;
+    restart(
+        &mut commands,
+        &asset_server,
+        &sets,
+        &set_assets,
+        *current,
+        &roots,
+        &balls,
+        &mut next_phase,
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use avian3d::prelude::CollisionStart;
+    use bevy::state::app::StatesPlugin;
+
+    use super::*;
+    use crate::{
+        ball::Ball,
+        level::{Coin, Goal},
+        state::{AppState, StatePlugin},
+    };
+
+    /// A headless app playing "original", with a run in progress, one ball and no physics:
+    /// tests send the contact messages physics would.
+    fn app(coins_required: u32) -> (App, Entity) {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin, StatePlugin, OriginalPlugin))
+            .add_message::<CollisionStart>();
+        app.world_mut()
+            .resource_mut::<NextState<AppState>>()
+            .set(AppState::Playing);
+        app.update();
+        app.insert_resource(Run(RunState::new(60.0, coins_required)));
+        let player = app.world_mut().spawn_empty().id();
+        let ball = app.world_mut().spawn(Ball { player }).id();
+        (app, ball)
+    }
+
+    fn touch(app: &mut App, ball: Entity, other: Entity) {
+        app.world_mut().write_message(CollisionStart {
+            collider1: other,
+            collider2: ball,
+            body1: Some(other),
+            body2: Some(ball),
+        });
+    }
+
+    #[test]
+    fn coin_counts_once() {
+        let (mut app, ball) = app(5);
+        let coin = app.world_mut().spawn(Coin { value: 1 }).id();
+        touch(&mut app, ball, coin);
+        touch(&mut app, ball, coin);
+        app.update();
+        assert_eq!(app.world().resource::<Run>().0.coins, 1);
+        assert!(app.world().get_entity(coin).is_err(), "coin is removed");
+    }
+
+    #[test]
+    fn touching_open_goal_wins() {
+        let (mut app, ball) = app(0);
+        let goal = app.world_mut().spawn(Goal).id();
+        touch(&mut app, ball, goal);
+        app.update();
+        assert!(matches!(
+            app.world().resource::<Run>().0.outcome(),
+            Some(Outcome::Won { .. })
+        ));
+        app.update();
+        assert_eq!(
+            *app.world().resource::<State<OriginalPhase>>().get(),
+            OriginalPhase::Results
+        );
+    }
+
+    #[test]
+    fn touching_fall_zone_fails() {
+        let (mut app, ball) = app(0);
+        let zone = app.world_mut().spawn(crate::level::FallZone).id();
+        touch(&mut app, ball, zone);
+        app.update();
+        assert_eq!(
+            app.world().resource::<Run>().0.outcome(),
+            Some(&Outcome::Failed(FailReason::Fell))
+        );
+    }
+}

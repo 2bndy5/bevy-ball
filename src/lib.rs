@@ -21,6 +21,7 @@ use ball::BallPlugin;
 use camera::CameraPlugin;
 use input::PlayerInputPlugin;
 use level::LevelPlugin;
+use minigames::original::OriginalPlugin;
 use state::StatePlugin;
 use tilt::TiltPlugin;
 
@@ -162,6 +163,7 @@ impl Plugin for GamePlugin {
             TiltPlugin,
             BallPlugin,
             CameraPlugin,
+            OriginalPlugin,
         ));
     }
 }

@@ -5,6 +5,8 @@
 //! this module, so a new mini-game only adds its own rules.
 use crate::state::MiniGame;
 
+pub mod original;
+
 /// One of the mini-games.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MiniGameKind {
