@@ -34,8 +34,9 @@ pub struct CameraPlugin;
 impl Plugin for CameraPlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(follow_new_ball)
-            // After physics has moved the ball this frame (Avian writes `Transform` back in
-            // `FixedPostUpdate`, which runs before `Update`), so the camera isn't a frame behind.
+            // After physics has moved the ball this frame: the fixed-rate physics steps and the
+            // interpolated (smoothed) ball `Transform` are both done before `Update` runs, so
+            // the camera isn't a frame behind.
             .add_systems(Update, chase);
     }
 }

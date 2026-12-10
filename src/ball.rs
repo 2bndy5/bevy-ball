@@ -51,6 +51,9 @@ pub fn ball_bundle(radius: f32) -> impl Bundle {
         AngularDamping(0.3),
         // Contacts with coins, goals and fall zones are reported as collision events.
         CollisionEventsEnabled,
+        // Physics runs at a fixed rate (64 Hz) that doesn't match the screen's. This draws the
+        // ball part-way between its last two physics positions, so it moves smoothly.
+        TransformInterpolation,
     )
 }
 
@@ -288,6 +291,15 @@ mod tests {
         }
         let position = ball_translation(&mut app);
         assert!(position.y > 0.0, "tunnelled through the floor: {position}");
+    }
+
+    /// Physics steps at a fixed 64 Hz, but screens refresh at 60, 120 or 144 Hz. Without
+    /// interpolation the ball would be drawn where the last step left it: a visible stutter.
+    #[test]
+    fn ball_motion_is_interpolated_between_physics_steps() {
+        let mut world = World::new();
+        let ball = world.spawn(ball_bundle(BALL_RADIUS)).id();
+        assert!(world.entity(ball).contains::<TransformInterpolation>());
     }
 
     #[test]
