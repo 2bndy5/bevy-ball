@@ -5,6 +5,7 @@
 //! draws text, and children nest inside their parent's box. A marker component
 //! ([`HudField`]) lets a system find the pieces it updates.
 use bevy::prelude::*;
+use bevy::ui_widgets::observe;
 
 use crate::{
     minigames::original::{
@@ -122,8 +123,10 @@ fn button(text: &str, event: impl Event<Trigger<'static>: Default> + Copy) -> im
         },
         BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.15)),
         children![label(text.to_string(), 26.0)],
-        // An entity observer: runs when *this* button is clicked.
-        Observer::new(move |_: On<PointerClick>, mut commands: Commands| {
+        // `observe` adds an *entity* observer: it runs only when this button is clicked.
+        // (A bare `Observer` component here would instead turn the button itself into a global
+        // observer of every click.)
+        observe(move |_: On<PointerClick>, mut commands: Commands| {
             commands.trigger(event);
         }),
     )
@@ -186,6 +189,58 @@ fn spawn_results(run: Option<Res<Run>>, mut commands: Commands) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A fake click on `target`, as the picking backend would send it.
+    fn click(target: Entity) -> PointerClick {
+        use bevy::camera::NormalizedRenderTarget;
+        use bevy::picking::backend::HitData;
+        use bevy::picking::pointer::{Location, PointerButton, PointerId};
+        let location = Location {
+            target: NormalizedRenderTarget::None {
+                width: 1,
+                height: 1,
+            },
+            position: Vec2::ZERO,
+        };
+        PointerClick {
+            entity: target,
+            pointer: Pointer::new(PointerId::Mouse, location),
+            button: PointerButton::Primary,
+            hit: HitData::new(Entity::PLACEHOLDER, 0.0, None, None),
+            duration: std::time::Duration::ZERO,
+            count: 1,
+        }
+    }
+
+    #[derive(Resource, Default)]
+    struct Retries(u32);
+
+    #[test]
+    fn clicking_a_button_triggers_its_event() {
+        let mut world = World::new();
+        world.init_resource::<Retries>();
+        world.add_observer(|_: On<RetryLevel>, mut retries: ResMut<Retries>| retries.0 += 1);
+        let retry = world.spawn(button("Retry", RetryLevel)).id();
+        let other = world.spawn(Node::default()).id();
+
+        // A click elsewhere must not retry...
+        world.trigger(click(other));
+        world.flush();
+        assert_eq!(
+            world.resource::<Retries>().0,
+            0,
+            "a click elsewhere retried"
+        );
+
+        // ...but clicking the button must.
+        world.trigger(click(retry));
+        world.flush();
+        assert_eq!(
+            world.resource::<Retries>().0,
+            1,
+            "clicking Retry did not retry"
+        );
+    }
 
     #[test]
     fn time_format() {
