@@ -1,0 +1,285 @@
+//! Loading levels: TrenchBroom `.map` files, grouped per mini-game into level sets.
+//!
+//! A level set (`levels/<mini_game_key>/set.ron`) lists the maps in play order. Each `.map` is
+//! loaded through Bevy's asset server by bevy_trenchbroom, which builds a scene from it; we spawn
+//! that scene under a [`LevelRoot`] entity, so despawning the root removes the whole level.
+use std::collections::HashMap;
+
+use avian3d::prelude::*;
+use bevy::{
+    asset::{AssetLoader, LoadContext, io::Reader},
+    prelude::*,
+};
+use bevy_trenchbroom::{physics::SceneCollidersReady, prelude::*};
+use serde::Deserialize;
+
+use crate::{minigames::MiniGameKind, state::AppState};
+
+pub mod entities;
+#[cfg(test)]
+mod validate;
+
+pub use entities::{BallStart, Coin, FallZone, Goal, Worldspawn};
+
+/// How many TrenchBroom map units make one metre (one Bevy unit).
+pub const MAP_UNITS_PER_METRE: f32 = 64.0;
+
+/// The levels of one mini-game, in play order, read from `levels/<mini_game_key>/set.ron`.
+#[derive(Asset, TypePath, Deserialize, Debug, Clone)]
+pub struct LevelSet {
+    /// Map file names, relative to the set file's folder.
+    pub levels: Vec<String>,
+}
+
+/// The asset path of a mini-game's level set.
+pub fn set_path(kind: MiniGameKind) -> String {
+    format!("levels/{}/set.ron", kind.key())
+}
+
+/// The asset path of a level's scene. `#Scene` picks the scene out of everything bevy_trenchbroom
+/// loads from the `.map` file (Bevy calls these labelled sub-assets).
+pub fn scene_path(kind: MiniGameKind, file: &str) -> String {
+    format!("levels/{}/{file}#Scene", kind.key())
+}
+
+/// The lowest of some heights, if there are any.
+pub fn lowest_point(heights: impl Iterator<Item = f32>) -> Option<f32> {
+    heights.reduce(f32::min)
+}
+
+/// The level being played.
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CurrentLevel {
+    pub mini_game: MiniGameKind,
+    /// Index into the mini-game's [`LevelSet`].
+    pub index: usize,
+}
+
+/// Marks the root entity of the spawned level; everything in the level is its descendant.
+#[derive(Component, Debug)]
+pub struct LevelRoot;
+
+/// The lowest point of the level's solid geometry, in metres. Known once its colliders are
+/// built. Used to notice a ball that fell off even if the level has no `fall_zone`.
+#[derive(Resource, Debug, Clone, Copy, PartialEq)]
+pub struct LevelBounds {
+    pub min_y: f32,
+}
+
+/// Every mini-game's level set, as handles while loading.
+#[derive(Resource, Default)]
+pub struct LevelSets(pub HashMap<MiniGameKind, Handle<LevelSet>>);
+
+/// Spawns the level `current` points at. Returns the [`LevelRoot`] entity.
+pub fn spawn_level(
+    commands: &mut Commands,
+    asset_server: &AssetServer,
+    sets: &LevelSets,
+    set_assets: &Assets<LevelSet>,
+    current: CurrentLevel,
+) -> Option<Entity> {
+    let set = set_assets.get(sets.0.get(&current.mini_game)?)?;
+    let file = set.levels.get(current.index)?;
+    let root = commands
+        .spawn((
+            Name::new(format!("Level {file}")),
+            LevelRoot,
+            WorldAssetRoot(asset_server.load(scene_path(current.mini_game, file))),
+        ))
+        .id();
+    Some(root)
+}
+
+/// Removes the spawned level (and everything in it).
+pub fn despawn_level(commands: &mut Commands, roots: &Query<Entity, With<LevelRoot>>) {
+    for root in roots {
+        commands.entity(root).despawn();
+    }
+    commands.remove_resource::<LevelBounds>();
+}
+
+/// Reads `set.ron` files into [`LevelSet`]s.
+#[derive(Default, TypePath)]
+struct LevelSetLoader;
+
+impl AssetLoader for LevelSetLoader {
+    type Asset = LevelSet;
+    type Settings = ();
+    type Error = BevyError;
+
+    async fn load(
+        &self,
+        reader: &mut dyn Reader,
+        _settings: &(),
+        _load_context: &mut LoadContext<'_>,
+    ) -> Result<LevelSet, BevyError> {
+        let mut bytes = Vec::new();
+        reader.read_to_end(&mut bytes).await?;
+        Ok(ron::de::from_bytes(&bytes)?)
+    }
+
+    fn extensions(&self) -> &[&str] {
+        // A two-part extension, so we don't claim every `.ron` file in the game.
+        &["set.ron"]
+    }
+}
+
+/// Mesh and material shared by every coin.
+#[derive(Resource)]
+struct CoinAssets {
+    mesh: Handle<Mesh>,
+    material: Handle<StandardMaterial>,
+}
+
+/// Loading and spawning levels. Needs the asset server and rendering, so the headless
+/// [`crate::GamePlugin`] doesn't include it; [`crate::run`] does.
+pub struct LevelPlugin;
+
+impl Plugin for LevelPlugin {
+    fn build(&self, app: &mut App) {
+        let config = TrenchBroomConfig::new("bevy-ball")
+            .scale(MAP_UNITS_PER_METRE)
+            // Faces textured `trigger` (fall zones) are invisible in the game; TrenchBroom's
+            // placeholder for untextured faces is skipped too.
+            .auto_remove_textures(["__TB_empty".to_string(), "trigger".to_string()]);
+
+        let plugins = TrenchBroomPlugins(config).build();
+        // bevy_trenchbroom would rewrite the editor config on every start; we only do that when
+        // asked (`--write-trenchbroom-config`, see `crate::run`). The plugin doesn't exist on
+        // the web, so only disable it elsewhere.
+        #[cfg(not(target_family = "wasm"))]
+        let plugins =
+            plugins.disable::<bevy_trenchbroom::config::WriteTrenchBroomConfigOnStartPlugin>();
+        app.add_plugins(plugins);
+
+        // `override_class` replaces bevy_trenchbroom's empty `worldspawn` with ours.
+        app.override_class::<Worldspawn>()
+            .register_type::<BallStart>()
+            .register_type::<Goal>()
+            .register_type::<Coin>()
+            .register_type::<FallZone>();
+
+        app.init_asset::<LevelSet>()
+            .init_asset_loader::<LevelSetLoader>()
+            .init_resource::<LevelSets>()
+            .add_systems(Startup, (load_level_sets, create_coin_assets))
+            .add_systems(
+                Update,
+                start_when_level_sets_load.run_if(in_state(AppState::Loading)),
+            )
+            .add_systems(OnEnter(AppState::Playing), spawn_current_level)
+            .add_observer(dress_coin)
+            .add_observer(measure_level);
+    }
+}
+
+fn load_level_sets(asset_server: Res<AssetServer>, mut sets: ResMut<LevelSets>) {
+    for kind in MiniGameKind::ALL {
+        sets.0.insert(kind, asset_server.load(set_path(kind)));
+    }
+}
+
+/// Asset loading is asynchronous: `load` returns a handle at once and the file arrives later.
+/// So while [`AppState::Loading`], check each frame whether the level sets have arrived.
+fn start_when_level_sets_load(
+    asset_server: Res<AssetServer>,
+    sets: Res<LevelSets>,
+    mut commands: Commands,
+    mut next_state: ResMut<NextState<AppState>>,
+) {
+    if sets
+        .0
+        .values()
+        .all(|handle| asset_server.is_loaded_with_dependencies(handle))
+    {
+        // Until there's a menu, start at the first original level.
+        commands.insert_resource(CurrentLevel {
+            mini_game: MiniGameKind::Original,
+            index: 0,
+        });
+        next_state.set(AppState::Playing);
+    }
+}
+
+fn spawn_current_level(
+    mut commands: Commands,
+    asset_server: Res<AssetServer>,
+    sets: Res<LevelSets>,
+    set_assets: Res<Assets<LevelSet>>,
+    current: Res<CurrentLevel>,
+) {
+    if spawn_level(&mut commands, &asset_server, &sets, &set_assets, *current).is_none() {
+        error!("No level {current:?} to spawn");
+    }
+}
+
+fn create_coin_assets(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    commands.insert_resource(CoinAssets {
+        mesh: meshes.add(Cylinder::new(0.2, 0.05)),
+        material: materials.add(StandardMaterial {
+            base_color: Color::srgb(1.0, 0.8, 0.1),
+            metallic: 0.8,
+            perceptual_roughness: 0.3,
+            ..default()
+        }),
+    });
+}
+
+/// Gives each coin its look and a pickup sensor when it appears in the world.
+///
+/// This is an *observer*: instead of a system checking every frame for new coins, Bevy runs it
+/// right when a [`Coin`] component is added to an entity.
+fn dress_coin(add: On<Add<Coin>>, assets: Option<Res<CoinAssets>>, mut commands: Commands) {
+    let Some(assets) = assets else { return };
+    commands.entity(add.entity).insert((
+        Collider::sphere(0.25),
+        Sensor,
+        children![(
+            Mesh3d(assets.mesh.clone()),
+            MeshMaterial3d(assets.material.clone()),
+            // Stand the coin up on its edge.
+            Transform::from_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)),
+        )],
+    ));
+}
+
+/// Once the level's colliders exist, record its lowest solid point.
+fn measure_level(
+    ready: On<SceneCollidersReady>,
+    colliders: Query<(&Collider, &GlobalTransform), Without<Sensor>>,
+    mut commands: Commands,
+) {
+    let lowest = lowest_point(ready.collider_entities.iter().filter_map(|&entity| {
+        let (collider, transform) = colliders.get(entity).ok()?;
+        let (_, rotation, translation) = transform.to_scale_rotation_translation();
+        Some(collider.aabb(translation, rotation, 0.0).min.y)
+    }));
+    if let Some(min_y) = lowest {
+        commands.insert_resource(LevelBounds { min_y });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::minigames::MiniGameKind;
+
+    #[test]
+    fn asset_paths() {
+        assert_eq!(set_path(MiniGameKind::Original), "levels/original/set.ron");
+        assert_eq!(
+            scene_path(MiniGameKind::Original, "01_first_roll.map"),
+            "levels/original/01_first_roll.map#Scene"
+        );
+    }
+
+    #[test]
+    fn lowest_point_ignores_nothing_but_empty() {
+        assert_eq!(lowest_point(std::iter::empty()), None);
+        assert_eq!(lowest_point([-1.0, -3.5, 2.0].into_iter()), Some(-3.5));
+    }
+}

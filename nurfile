@@ -108,3 +108,28 @@ def "nur wasm" [
         }
     }
 }
+
+
+# Write bevy-ball's game config into TrenchBroom, so it can edit our levels
+def "nur trenchbroom" [] {
+    run-cmd cargo run -- --write-trenchbroom-config
+    print $"In TrenchBroom: New map or Open map, pick the (ansi green)bevy-ball(ansi reset) game, and set its game path to (ansi green)($env.PWD | path join assets)(ansi reset) if asked."
+}
+
+
+# Regenerate the level textures in assets/textures
+def "nur textures" [] {
+    run-cmd cargo run --example gen_textures
+}
+
+
+# Regenerate the `.map` files made by the scripts in tools/levels (overwrites TrenchBroom edits!)
+def "nur levels" [] {
+    for script in (glob tools/levels/*/*.nu) {
+        let mini_game = $script | path dirname | path basename
+        let name = $script | path basename | str replace ".nu" ".map"
+        let out = ["assets" "levels" $mini_game $name] | path join
+        print $"(ansi blue)Writing(ansi reset) ($out)"
+        ^nu $script | save -f $out
+    }
+}

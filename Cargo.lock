@@ -507,7 +507,10 @@ dependencies = [
  "avian3d",
  "bevy",
  "bevy_trenchbroom",
+ "image",
  "quake-map",
+ "ron",
+ "serde",
 ]
 
 [[package]]

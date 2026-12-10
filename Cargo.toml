@@ -13,8 +13,11 @@ bevy = "0.20"
 avian3d = "0.8"
 # Loads TrenchBroom `.map` levels as Bevy scenes; `avian_f32` builds Avian colliders from brushes.
 bevy_trenchbroom = { version = "0.16", features = ["avian_f32"] }
+ron = "0.12"
+serde = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }
 # Parses `.map` text so tests can validate shipped levels without running the game.
 quake-map = "0.6"
 
