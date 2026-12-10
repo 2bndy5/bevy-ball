@@ -41,8 +41,39 @@ Tasks (see `nurfile`):
 | `nur lint [--check]`       | Clippy and rustfmt (`--check` only reports).            |
 | `nur docs [--open]`        | Build the API docs.                                     |
 | `nur wasm [--serve]`       | Build the web version into `wasm/` (and serve it).       |
+| `nur trenchbroom`          | Install bevy-ball's game config into TrenchBroom.        |
+| `nur levels`               | Regenerate the `.map` files made by `tools/levels/` scripts. |
+| `nur textures`             | Regenerate the level textures.                          |
 
 On Linux, Bevy needs `libasound2-dev libudev-dev libwayland-dev` (or your distro's equivalents).
+
+Development switches (desktop only):
+
+| Environment variable           | Effect                                                     |
+|--------------------------------|------------------------------------------------------------|
+| `BEVY_BALL_DEV_LEVEL=3`        | Start at level 3 of "original".                             |
+| `BEVY_BALL_DEV_TILT=0,1`       | Hold player 0's tilt at `x,y` (here: full forward).         |
+| `BEVY_BALL_SCREENSHOT=shot.png`| Save a screenshot after 5 s (`BEVY_BALL_SCREENSHOT_AFTER`) and quit. |
+
+## Making levels
+
+Levels are TrenchBroom `.map` files in `assets/levels/<mini-game>/`, played in the order listed
+in that folder's `set.ron`. Run `nur trenchbroom` once to install bevy-ball's game config, then
+open a level in TrenchBroom (pick the **bevy-ball** game and point its game path at `assets/`).
+
+- **Scale:** 64 map units = 1 metre. The ball's radius is 0.25 m (16 units).
+- **Textures:** `floor`, `wall`, `goal`, and `trigger` (invisible in game).
+- **Entities** (all with properties shown in TrenchBroom):
+  - `worldspawn`: the level's geometry, `title`, `time_limit` (seconds) and `coins_required`.
+  - `ball_start`: where the ball starts; its angle is the direction the camera first faces.
+  - `coin`: worth `value` coins (default 1).
+  - `goal`: a brush entity; rolling into it wins once enough coins are collected.
+  - `fall_zone`: a brush entity (texture it `trigger`); touching it means falling off. Falling
+    well below the level also counts, so a forgotten fall zone can't trap the player.
+
+The first levels were written as nushell scripts (`tools/levels/`, using `tools/brush.nu`); edit
+either the script (then `nur levels`) or the `.map` in TrenchBroom, but not both. `nur test`
+checks every level in a set: one `ball_start`, a goal, enough coins, and well-formed brushes.
 
 ## License
 

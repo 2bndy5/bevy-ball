@@ -1,1 +1,8 @@
-(levels: ["01_first_roll.map"])
+(
+    levels: [
+        "01_first_roll.map",
+        "02_narrow_bridge.map",
+        "03_ramp_up.map",
+        "04_corner.map",
+    ],
+)

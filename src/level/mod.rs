@@ -192,10 +192,18 @@ fn start_when_level_sets_load(
         .values()
         .all(|handle| asset_server.is_loaded_with_dependencies(handle))
     {
-        // Until there's a menu, start at the first original level.
+        // Until there's a menu, start at the first original level (or, for development, the
+        // level numbered by `BEVY_BALL_DEV_LEVEL`, counting from 1).
+        #[cfg(not(target_family = "wasm"))]
+        let index = std::env::var("BEVY_BALL_DEV_LEVEL")
+            .ok()
+            .and_then(|n| n.parse::<usize>().ok())
+            .map_or(0, |n| n.saturating_sub(1));
+        #[cfg(target_family = "wasm")]
+        let index = 0;
         commands.insert_resource(CurrentLevel {
             mini_game: MiniGameKind::Original,
-            index: 0,
+            index,
         });
         next_state.set(AppState::Playing);
     }
