@@ -4,6 +4,10 @@
 //! [`Plugin`], so reading the plugin list below is a quick tour of the game.
 use bevy::prelude::*;
 
+// Used by the ball systems in a later commit; until then the functions are only tested.
+#[allow(dead_code)]
+mod tilt;
+
 fn main() {
     App::new()
         .add_plugins(DefaultPlugins.set(WindowPlugin {
