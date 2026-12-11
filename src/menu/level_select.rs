@@ -4,14 +4,14 @@ use bevy::prelude::*;
 
 use super::{PlayLevel, ShowScreen, screen_root};
 use crate::{
-    hud::format_elapsed,
+    hud::format_time,
     input::{MotionChoice, MotionReading, motion_wanted},
-    level::{CurrentLevel, LevelSet, LevelSets},
+    level::{CurrentLevel, LevelEntry, LevelSet, LevelSets},
     minigames::MiniGameKind,
     progress::level_key,
     save::Save,
     state::MenuScreen,
-    ui::{ButtonRole, DefaultFocus, button, button_with, label, stars_text},
+    ui::{ButtonRole, DefaultFocus, button, button_with, label},
 };
 
 /// Tags a level button with the level it plays (so tests can find it).
@@ -58,6 +58,26 @@ fn toggle_motion(
     }
 }
 
+/// A level's three star goals for its tile, each marked if earned, e.g.
+/// `[*] 3 coins  [*] in 17 s  [ ] in 9 s`. Goals are kept as seconds *left*; the tile shows
+/// the time to finish within, to match the times taken shown everywhere else.
+fn goals_text(entry: &LevelEntry, earned: [bool; 3]) -> String {
+    let mark = |i: usize| if earned[i] { "[*]" } else { "[ ]" };
+    let within = |left: f32| {
+        let time = format_time(entry.time_limit - left);
+        time.strip_suffix(".0").map(str::to_string).unwrap_or(time)
+    };
+    format!(
+        "{} {} coins  {} in {} s  {} in {} s",
+        mark(0),
+        entry.stars.coins,
+        mark(1),
+        within(entry.stars.time),
+        mark(2),
+        within(entry.stars.time_hard),
+    )
+}
+
 fn spawn(
     mut commands: Commands,
     save: Res<Save>,
@@ -97,14 +117,8 @@ fn spawn(
                     let record = profile
                         .as_ref()
                         .and_then(|profile| level_record?.per_profile.get(profile));
-                    let detail = match record {
-                        Some(record) => format!(
-                            "{}  best {}",
-                            stars_text(record.stars),
-                            format_elapsed(entry.time_limit, record.best_time_left)
-                        ),
-                        None => format!("{}  not won yet", stars_text([false; 3])),
-                    };
+                    let earned = record.map_or([false; 3], |record| record.stars);
+                    let detail = goals_text(entry, earned);
                     let level = CurrentLevel {
                         mini_game: kind,
                         index,
@@ -159,6 +173,30 @@ mod tests {
     use bevy::ui_widgets::Activate;
 
     use super::*;
+
+    #[test]
+    fn goals_show_coins_and_finish_within_times() {
+        let entry = LevelEntry {
+            stars: crate::progress::StarGoals {
+                coins: 3,
+                time: 28.0,
+                time_hard: 36.0,
+            },
+            time_limit: 45.0,
+            ..LevelEntry::test("b.map")
+        };
+        assert_eq!(
+            goals_text(&entry, [true, true, false]),
+            "[*] 3 coins  [*] in 17 s  [ ] in 9 s"
+        );
+        assert!(goals_text(&entry, [false; 3]).starts_with("[ ] 3 coins"));
+        // Halves keep their decimal.
+        let entry = LevelEntry {
+            time_limit: 45.5,
+            ..entry
+        };
+        assert!(goals_text(&entry, [false; 3]).contains("in 17.5 s"));
+    }
     use crate::{level::CurrentLevel, state::AppState};
 
     #[test]
