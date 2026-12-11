@@ -209,7 +209,9 @@ fn start_when_level_sets_load(
     asset_server: Res<AssetServer>,
     sets: Res<LevelSets>,
     mut commands: Commands,
+    save: Res<crate::save::Save>,
     mut next_state: ResMut<NextState<AppState>>,
+    mut next_screen: ResMut<NextState<crate::state::MenuScreen>>,
     mut reported: Local<bool>,
 ) {
     let failed: Vec<String> = sets
@@ -260,7 +262,7 @@ fn start_when_level_sets_load(
         next_state.set(AppState::Playing);
         return;
     }
-    next_state.set(AppState::Menu);
+    crate::menu::open_menu(&save.0, &mut next_state, &mut next_screen);
 }
 
 fn spawn_current_level(

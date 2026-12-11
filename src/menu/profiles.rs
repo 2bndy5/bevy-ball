@@ -7,8 +7,11 @@
 //! The list is rebuilt from [`Save`] whenever it (or a pending delete) changes, which is simpler
 //! than patching rows. The name box sits outside the list so a rebuild never loses typing.
 use bevy::{
-    input_focus::InputFocus, prelude::*, text::EditableText,
-    ui::auto_directional_navigation::AutoDirectionalNavigation, ui_widgets::TextInput,
+    input_focus::{InputFocus, tab_navigation::TabIndex},
+    prelude::*,
+    text::EditableText,
+    ui::auto_directional_navigation::AutoDirectionalNavigation,
+    ui_widgets::TextInput,
 };
 
 use super::{ShowScreen, screen_root};
@@ -104,6 +107,8 @@ fn spawn(mut commands: Commands, notice: Option<Res<SaveNotice>>) {
                     (
                         NameBox,
                         Focusable,
+                        // Lets a click focus it (see `ui::button`).
+                        TabIndex(0),
                         AutoDirectionalNavigation::default(),
                         TextInput,
                         EditableText {
@@ -126,7 +131,14 @@ fn spawn(mut commands: Commands, notice: Option<Res<SaveNotice>>) {
             ),
             action_button("Quick add", ProfileAction::QuickAdd),
             (ProfileError, coloured_label("", 22.0, ERROR)),
-            coloured_label(notice, 20.0, ERROR),
+            (
+                coloured_label(notice, 20.0, ERROR),
+                TextLayout::justify(Justify::Center),
+                Node {
+                    max_width: px(900),
+                    ..default()
+                },
+            ),
         ],
     ));
 }
@@ -375,6 +387,31 @@ mod tests {
             .get()
             .expect("something is focused");
         assert!(app.world().get_entity(focused).is_ok());
+    }
+
+    #[test]
+    fn clicking_the_name_box_focuses_it() {
+        use bevy::input_focus::{AcquireFocus, InputFocus, pointer_focus::PointerFocusPlugin};
+        use bevy::window::PrimaryWindow;
+
+        let mut app = profiles_app(&["Ana"]);
+        // What a click does in the real app: ask for focus on the clicked entity.
+        app.add_plugins(PointerFocusPlugin);
+        let window = app
+            .world_mut()
+            .spawn((Window::default(), PrimaryWindow))
+            .id();
+        let name_box = app
+            .world_mut()
+            .query_filtered::<Entity, With<NameBox>>()
+            .single(app.world())
+            .unwrap();
+        app.world_mut().trigger(AcquireFocus {
+            focused_entity: name_box,
+            window,
+        });
+        app.update();
+        assert_eq!(app.world().resource::<InputFocus>().get(), Some(name_box));
     }
 
     #[test]

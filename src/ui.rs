@@ -13,7 +13,7 @@
 use bevy::{
     input_focus::{
         FocusCause, InputFocus, InputFocusPlugin, InputFocusVisible,
-        directional_navigation::DirectionalNavigationPlugin,
+        directional_navigation::DirectionalNavigationPlugin, tab_navigation::TabIndex,
     },
     math::CompassOctant,
     prelude::*,
@@ -70,6 +70,9 @@ pub fn button(
     (
         Button,
         Focusable,
+        // Bevy only lets a click focus entities with a `TabIndex`; without one, a click clears
+        // focus instead. (We don't use Tab navigation; the index is just that marker.)
+        TabIndex(0),
         AutoDirectionalNavigation::default(),
         Node {
             padding: UiRect::axes(px(24), px(12)),

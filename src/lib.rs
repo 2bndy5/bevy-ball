@@ -36,6 +36,8 @@ pub const WRITE_TRENCHBROOM_CONFIG_FLAG: &str = "--write-trenchbroom-config";
 
 /// Opens the game window and runs the game until it is closed.
 pub fn run() {
+    // (Only the desktop-only `BEVY_BALL_WINDOW` switch below changes it.)
+    #[cfg_attr(target_family = "wasm", allow(unused_mut))]
     let mut window = Window {
         title: "bevy-ball".into(),
         // On the web, size the canvas to its parent element (see wasm/index.html).
@@ -114,8 +116,7 @@ pub fn run() {
     {
         app.add_systems(
             OnEnter(state::AppState::Menu),
-            (move |mut next: ResMut<NextState<state::MenuScreen>>| next.set(screen))
-                .after(menu::choose_screen),
+            move |mut next: ResMut<NextState<state::MenuScreen>>| next.set(screen),
         );
     }
 

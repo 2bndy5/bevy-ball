@@ -12,6 +12,7 @@ pub mod stats;
 
 use crate::{
     level::CurrentLevel,
+    progress::SaveData,
     save::Save,
     state::{AppState, MenuScreen},
 };
@@ -41,10 +42,7 @@ impl Plugin for MenuPlugin {
             .add_observer(back_to_menu)
             .add_observer(show_screen)
             .add_systems(OnEnter(AppState::Loading), spawn_camera(AppState::Loading))
-            .add_systems(
-                OnEnter(AppState::Menu),
-                (spawn_camera(AppState::Menu), choose_screen),
-            )
+            .add_systems(OnEnter(AppState::Menu), spawn_camera(AppState::Menu))
             .add_systems(Update, menu_back.run_if(in_state(AppState::Menu)));
         level_select::build(app);
         profiles::build(app);
@@ -64,11 +62,23 @@ fn spawn_camera(state: AppState) -> impl Fn(Commands) {
     }
 }
 
-/// With no profile picked yet, the menu opens on the profiles screen.
-pub fn choose_screen(save: Res<Save>, mut next: ResMut<NextState<MenuScreen>>) {
-    if save.0.active_profile.is_none() {
-        next.set(MenuScreen::Profiles);
-    }
+/// Opens the menu: on the profiles screen if no profile is picked yet, else level select.
+///
+/// Use this wherever the game goes to the menu. It picks the screen in the same breath as the
+/// state change, so the menu opens directly on it: a sub-state created while its `NextState`
+/// is already set starts on that value. (Picking it later, in `OnEnter(AppState::Menu)`,
+/// would build level select first and switch a frame later.)
+pub fn open_menu(
+    save: &SaveData,
+    app_state: &mut NextState<AppState>,
+    screen: &mut NextState<MenuScreen>,
+) {
+    app_state.set(AppState::Menu);
+    screen.set(if save.active_profile.is_none() {
+        MenuScreen::Profiles
+    } else {
+        MenuScreen::LevelSelect
+    });
 }
 
 fn play_level(play: On<PlayLevel>, mut commands: Commands, mut next: ResMut<NextState<AppState>>) {
@@ -76,8 +86,13 @@ fn play_level(play: On<PlayLevel>, mut commands: Commands, mut next: ResMut<Next
     next.set(AppState::Playing);
 }
 
-fn back_to_menu(_: On<BackToMenu>, mut next: ResMut<NextState<AppState>>) {
-    next.set(AppState::Menu);
+fn back_to_menu(
+    _: On<BackToMenu>,
+    save: Res<Save>,
+    mut app_state: ResMut<NextState<AppState>>,
+    mut screen: ResMut<NextState<MenuScreen>>,
+) {
+    open_menu(&save.0, &mut app_state, &mut screen);
 }
 
 fn show_screen(show: On<ShowScreen>, mut next: ResMut<NextState<MenuScreen>>) {
@@ -172,12 +187,124 @@ mod tests {
             }
             save.0.active_profile = profiles.first().map(|name| name.to_string());
         }
+        // The way the game opens the menu (see `open_menu`).
         app.world_mut()
-            .resource_mut::<NextState<AppState>>()
-            .set(AppState::Menu);
+            .run_system_cached(
+                |save: Res<Save>,
+                 mut app_state: ResMut<NextState<AppState>>,
+                 mut screen: ResMut<NextState<MenuScreen>>| {
+                    open_menu(&save.0, &mut app_state, &mut screen);
+                },
+            )
+            .unwrap();
         app.update();
         app.update();
         app
+    }
+
+    #[test]
+    fn menu_without_a_profile_never_shows_level_select() {
+        let mut app = app(None);
+        app.world_mut().trigger(PlayLevel(CurrentLevel {
+            mini_game: MiniGameKind::Original,
+            index: 0,
+        }));
+        app.update();
+        app.world_mut().trigger(BackToMenu);
+        app.update();
+        // On the very frame the menu opens, it is already the profiles screen.
+        assert_eq!(
+            *app.world().resource::<State<MenuScreen>>().get(),
+            MenuScreen::Profiles
+        );
+        assert!(
+            app.world_mut()
+                .query::<&level_select::LevelButton>()
+                .iter(app.world())
+                .next()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn full_flow_records_one_win() {
+        use avian3d::prelude::CollisionStart;
+        use bevy::ui_widgets::Activate;
+
+        use crate::{
+            level::Goal,
+            minigames::original::{LevelGoals, OriginalPhase},
+            progress::StarGoals,
+        };
+
+        let mut app = app_with_levels(&["a.map", "b.map"], &[]);
+        let screen = |app: &App| *app.world().resource::<State<MenuScreen>>().get();
+        let press = |app: &mut App, entity: Entity| {
+            app.world_mut().trigger(Activate { entity });
+            app.update();
+            app.update();
+        };
+
+        // No profile yet: the menu opens on Profiles. Quick add, which goes to level select.
+        assert_eq!(screen(&app), MenuScreen::Profiles);
+        let quick_add = app
+            .world_mut()
+            .query::<(Entity, &profiles::ProfileAction)>()
+            .iter(app.world())
+            .find(|(_, action)| **action == profiles::ProfileAction::QuickAdd)
+            .map(|(entity, _)| entity)
+            .unwrap();
+        press(&mut app, quick_add);
+        assert_eq!(screen(&app), MenuScreen::LevelSelect);
+
+        // Play the first level.
+        let first = app
+            .world_mut()
+            .query::<(Entity, &level_select::LevelButton)>()
+            .iter(app.world())
+            .find(|(_, button)| button.0.index == 0)
+            .map(|(entity, _)| entity)
+            .unwrap();
+        press(&mut app, first);
+        assert_eq!(
+            *app.world().resource::<State<AppState>>().get(),
+            AppState::Playing
+        );
+
+        // No real level loads in tests: stand in for it with a run, its goals and a ball.
+        app.insert_resource(Run(RunState::new(60.0, 0)));
+        app.insert_resource(LevelGoals(StarGoals {
+            coins: 0,
+            time: 10.0,
+            time_hard: 50.0,
+        }));
+        let player = app.world_mut().spawn_empty().id();
+        let ball = app.world_mut().spawn(Ball { player }).id();
+        let goal = app.world_mut().spawn(Goal).id();
+        app.world_mut().write_message(CollisionStart {
+            collider1: goal,
+            collider2: ball,
+            body1: Some(goal),
+            body2: Some(ball),
+        });
+        app.update();
+        app.update();
+        assert_eq!(
+            *app.world().resource::<State<OriginalPhase>>().get(),
+            OriginalPhase::Results
+        );
+
+        // Back to the menu; exactly one top-ten entry was recorded.
+        app.world_mut().trigger(BackToMenu);
+        app.update();
+        app.update();
+        assert_eq!(
+            *app.world().resource::<State<AppState>>().get(),
+            AppState::Menu
+        );
+        let save = &app.world().resource::<Save>().0;
+        assert_eq!(save.levels["original/a.map"].top_ten.len(), 1);
+        assert_eq!(save.levels["original/a.map"].top_ten[0].profile, "Player 1");
     }
 
     pub(super) fn app(active_profile: Option<&str>) -> App {
@@ -192,9 +319,16 @@ mod tests {
                 .add_profile(name)
                 .unwrap();
         }
+        // The way the game opens the menu (see `open_menu`).
         app.world_mut()
-            .resource_mut::<NextState<AppState>>()
-            .set(AppState::Menu);
+            .run_system_cached(
+                |save: Res<Save>,
+                 mut app_state: ResMut<NextState<AppState>>,
+                 mut screen: ResMut<NextState<MenuScreen>>| {
+                    open_menu(&save.0, &mut app_state, &mut screen);
+                },
+            )
+            .unwrap();
         app.update();
         app.update();
         app
