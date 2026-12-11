@@ -16,20 +16,16 @@ Format: `- [ ] **area**: problem — where — (found in)`.
 - [ ] **ci**: `release.yml` reads Cargo.lock with `open Cargo.lock | from toml`; use
   `open --raw` like the `nurfile` for consistency — `.github/workflows/release.yml` — (M1–3
   review)
-- [ ] **hud**: after Retry/Next, the previous attempt's clock, coins and title stay on screen
-  until the new level is ready; clear them while there is no `Run` — `src/hud.rs`
-  `update_hud` — (M1–3 review)
-- [ ] **camera**: a newly spawned camera renders one frame from the origin; spawn it with
-  `camera_pose(&cam, Quat::IDENTITY)` — `src/camera.rs` `follow_new_ball` — (M1–3 review)
 - [ ] **tests**: ordering-sensitive tests cover pure functions only (`RunState`, `fell_below`),
   not the system chain; the input clamp test has no gamepad. Add an ECS test that writes a goal
   contact on the frame the clock empties — `src/minigames/original/`, `src/input.rs` — (M1–3
   review)
-- [ ] **loading**: if `set.ron` fails to load, the app sits in `AppState::Loading` on a black
-  screen with no message — `src/level/mod.rs` — (M1–3 review)
 
 ## Done
 
+- [x] **hud**: clock, coins and title clear between attempts — fixed in 4f09c4d (M4 task 4)
+- [x] **camera**: new cameras start at their computed pose — fixed in 4f09c4d (M4 task 4)
+- [x] **loading**: a level set that fails to load shows an on-screen message — fixed in 4f09c4d (M4 task 4)
 - [x] **levels**: shipped `fall_zone`s never fired (the fell-below check ended the run first);
   raised to just under the floors — fixed in f412cb4 (M4 task 1)
 - [x] **levels**: `measure_level` now ignores non-level scenes — fixed in f412cb4 (M4 task 1)
