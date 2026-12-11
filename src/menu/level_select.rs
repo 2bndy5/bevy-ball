@@ -1,0 +1,135 @@
+//! The level select screen: every level of every mini-game, all open, with the active
+//! profile's stars and best time on each button.
+use bevy::prelude::*;
+
+use super::{PlayLevel, ShowScreen, screen_root};
+use crate::{
+    hud::format_time,
+    level::{CurrentLevel, LevelSet, LevelSets, display_name},
+    minigames::MiniGameKind,
+    progress::level_key,
+    save::Save,
+    state::MenuScreen,
+    ui::{DefaultFocus, button, label, stars_text},
+};
+
+/// Tags a level button with the level it plays (so tests can find it).
+#[derive(Component, Debug, Clone, Copy)]
+pub struct LevelButton(pub CurrentLevel);
+
+pub(super) fn build(app: &mut App) {
+    app.add_systems(OnEnter(MenuScreen::LevelSelect), spawn);
+}
+
+fn spawn(
+    mut commands: Commands,
+    save: Res<Save>,
+    sets: Option<Res<LevelSets>>,
+    set_assets: Option<Res<Assets<LevelSet>>>,
+) {
+    let profile = save.0.active_profile.clone();
+    let root = commands
+        .spawn(screen_root(MenuScreen::LevelSelect))
+        .with_child(label("bevy-ball", 64.0))
+        .id();
+    let mut first = true;
+    for kind in MiniGameKind::ALL {
+        let Some(set) = sets
+            .as_ref()
+            .and_then(|sets| sets.0.get(&kind))
+            .and_then(|handle| set_assets.as_ref()?.get(handle))
+        else {
+            continue;
+        };
+        commands.entity(root).with_children(|root| {
+            root.spawn(label(kind.name(), 32.0));
+            // A wrapping row: as many buttons per line as fit.
+            root.spawn(Node {
+                flex_wrap: FlexWrap::Wrap,
+                justify_content: JustifyContent::Center,
+                column_gap: px(12),
+                row_gap: px(12),
+                max_width: px(960),
+                ..default()
+            })
+            .with_children(|grid| {
+                for (index, file) in set.levels.iter().enumerate() {
+                    let record = profile.as_ref().and_then(|profile| {
+                        save.0
+                            .levels
+                            .get(&level_key(kind, file))?
+                            .per_profile
+                            .get(profile)
+                    });
+                    let detail = match record {
+                        Some(record) => format!(
+                            "{}  best {} s",
+                            stars_text(record.stars),
+                            format_time(record.best_time_left)
+                        ),
+                        None => format!("{}  not won yet", stars_text([false; 3])),
+                    };
+                    let level = CurrentLevel {
+                        mini_game: kind,
+                        index,
+                    };
+                    let mut button = grid.spawn((
+                        button(
+                            format!("{}\n{detail}", display_name(file)),
+                            PlayLevel(level),
+                        ),
+                        LevelButton(level),
+                    ));
+                    if first {
+                        // Focus starts on the first level.
+                        button.insert(DefaultFocus);
+                        first = false;
+                    }
+                }
+            });
+        });
+    }
+    let footer = match &profile {
+        Some(name) => format!("Playing as {name}  ({}*)", save.0.profile_star_total(name)),
+        None => "No profile".to_string(),
+    };
+    commands.entity(root).with_children(|root| {
+        root.spawn(label(footer, 24.0));
+        root.spawn(Node {
+            column_gap: px(16),
+            ..default()
+        })
+        .with_children(|row| {
+            row.spawn(button("Stats", ShowScreen(MenuScreen::Stats)));
+            row.spawn(button("Change profile", ShowScreen(MenuScreen::Profiles)));
+        });
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::ui_widgets::Activate;
+
+    use super::*;
+    use crate::{level::CurrentLevel, state::AppState};
+
+    #[test]
+    fn choosing_a_level_plays_it() {
+        let mut app = super::super::tests::app_with_levels(&["a.map", "b.map", "c.map"], &["Sam"]);
+        let button = app
+            .world_mut()
+            .query::<(Entity, &LevelButton)>()
+            .iter(app.world())
+            .find(|(_, level)| level.0.index == 2)
+            .map(|(entity, _)| entity)
+            .expect("a button for level 3");
+        app.world_mut().trigger(Activate { entity: button });
+        app.update();
+        app.update();
+        assert_eq!(app.world().resource::<CurrentLevel>().index, 2);
+        assert_eq!(
+            *app.world().resource::<State<AppState>>().get(),
+            AppState::Playing
+        );
+    }
+}

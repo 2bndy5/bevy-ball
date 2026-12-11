@@ -54,6 +54,14 @@ pub fn coloured_label(text: impl Into<String>, size: f32, colour: Color) -> impl
     )
 }
 
+/// Stars as text, e.g. `[*][*][ ]`. (ASCII only: Bevy's built-in font has no star glyphs.)
+pub fn stars_text(stars: [bool; 3]) -> String {
+    stars
+        .iter()
+        .map(|&earned| if earned { "[*]" } else { "[ ]" })
+        .collect()
+}
+
 /// A button that triggers `event` when activated (click, tap, Enter, or gamepad South).
 pub fn button(
     text: impl Into<String>,

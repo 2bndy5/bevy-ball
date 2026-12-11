@@ -6,14 +6,14 @@
 //! turn those into state changes, so the same event works from a button, a key, or a test.
 use bevy::prelude::*;
 
-mod profiles;
+pub mod level_select;
+pub mod profiles;
+pub mod stats;
 
 use crate::{
     level::CurrentLevel,
-    minigames::MiniGameKind,
     save::Save,
     state::{AppState, MenuScreen},
-    ui::{button, label},
 };
 
 /// Play a level: sets [`CurrentLevel`] and starts playing.
@@ -45,10 +45,10 @@ impl Plugin for MenuPlugin {
                 OnEnter(AppState::Menu),
                 (spawn_camera(AppState::Menu), choose_screen),
             )
-            .add_systems(OnEnter(MenuScreen::LevelSelect), spawn_level_select)
-            .add_systems(OnEnter(MenuScreen::Stats), spawn_stats)
             .add_systems(Update, menu_back.run_if(in_state(AppState::Menu)));
+        level_select::build(app);
         profiles::build(app);
+        stats::build(app);
     }
 }
 
@@ -65,7 +65,7 @@ fn spawn_camera(state: AppState) -> impl Fn(Commands) {
 }
 
 /// With no profile picked yet, the menu opens on the profiles screen.
-fn choose_screen(save: Res<Save>, mut next: ResMut<NextState<MenuScreen>>) {
+pub fn choose_screen(save: Res<Save>, mut next: ResMut<NextState<MenuScreen>>) {
     if save.0.active_profile.is_none() {
         next.set(MenuScreen::Profiles);
     }
@@ -100,12 +100,9 @@ fn menu_back(
     if !back {
         return;
     }
-    match screen.get() {
-        MenuScreen::Stats => next.set(MenuScreen::LevelSelect),
-        MenuScreen::Profiles if save.0.active_profile.is_some() => {
-            next.set(MenuScreen::LevelSelect);
-        }
-        MenuScreen::Profiles | MenuScreen::LevelSelect => {}
+    // (The stats screen handles its own Back: it may close a top ten first.)
+    if *screen.get() == MenuScreen::Profiles && save.0.active_profile.is_some() {
+        next.set(MenuScreen::LevelSelect);
     }
 }
 
@@ -127,36 +124,6 @@ pub fn screen_root(screen: MenuScreen) -> impl Bundle {
     )
 }
 
-// Placeholder screens; task 7 of the milestone 4 plan replaces them.
-
-fn spawn_level_select(mut commands: Commands) {
-    commands.spawn((
-        screen_root(MenuScreen::LevelSelect),
-        children![
-            label("bevy-ball", 64.0),
-            button(
-                "Play",
-                PlayLevel(CurrentLevel {
-                    mini_game: MiniGameKind::Original,
-                    index: 0,
-                }),
-            ),
-            button("Profiles", ShowScreen(MenuScreen::Profiles)),
-            button("Stats", ShowScreen(MenuScreen::Stats)),
-        ],
-    ));
-}
-
-fn spawn_stats(mut commands: Commands) {
-    commands.spawn((
-        screen_root(MenuScreen::Stats),
-        children![
-            label("Stats", 48.0),
-            button("Back", ShowScreen(MenuScreen::LevelSelect)),
-        ],
-    ));
-}
-
 #[cfg(test)]
 mod tests {
     use bevy::state::app::StatesPlugin;
@@ -174,6 +141,44 @@ mod tests {
         save::Save,
         state::{AppState, MiniGame},
     };
+
+    /// The menu with a level set of `levels` for "original" and the given profiles (the
+    /// first one active).
+    pub(super) fn app_with_levels(levels: &[&str], profiles: &[&str]) -> App {
+        use crate::level::{LevelSet, LevelSets};
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            StatesPlugin,
+            AssetPlugin::default(),
+            bevy::world_serialization::WorldSerializationPlugin,
+            GamePlugin,
+        ))
+        .init_asset::<LevelSet>()
+        .add_message::<avian3d::prelude::CollisionStart>();
+        let set = app
+            .world_mut()
+            .resource_mut::<Assets<LevelSet>>()
+            .add(LevelSet {
+                levels: levels.iter().map(|file| file.to_string()).collect(),
+            });
+        let mut sets = LevelSets::default();
+        sets.0.insert(MiniGameKind::Original, set);
+        app.insert_resource(sets);
+        {
+            let mut save = app.world_mut().resource_mut::<Save>();
+            for name in profiles {
+                save.0.add_profile(name).unwrap();
+            }
+            save.0.active_profile = profiles.first().map(|name| name.to_string());
+        }
+        app.world_mut()
+            .resource_mut::<NextState<AppState>>()
+            .set(AppState::Menu);
+        app.update();
+        app.update();
+        app
+    }
 
     pub(super) fn app(active_profile: Option<&str>) -> App {
         let mut app = App::new();

@@ -173,6 +173,28 @@ impl Plugin for LevelPlugin {
     }
 }
 
+/// A level file's name for buttons: `03_ramp_up.map` → "Ramp Up". (Each level's real title
+/// is inside its map, and loading every map just to label the level select would be wasteful;
+/// the shipped file names match their titles.)
+pub fn display_name(file: &str) -> String {
+    let stem = file.strip_suffix(".map").unwrap_or(file);
+    // Drop a leading "03_" ordering prefix.
+    let stem = match stem.split_once('_') {
+        Some((number, rest)) if number.chars().all(|c| c.is_ascii_digit()) => rest,
+        _ => stem,
+    };
+    stem.split('_')
+        .filter(|word| !word.is_empty())
+        .map(|word| {
+            let mut chars = word.chars();
+            chars.next().map_or_else(String::new, |first| {
+                first.to_uppercase().chain(chars).collect()
+            })
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 fn load_level_sets(asset_server: Res<AssetServer>, mut sets: ResMut<LevelSets>) {
     for kind in MiniGameKind::ALL {
         sets.0.insert(kind, asset_server.load(set_path(kind)));
@@ -311,6 +333,13 @@ fn measure_level(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn display_name_prettifies_level_files() {
+        assert_eq!(display_name("03_ramp_up.map"), "Ramp Up");
+        assert_eq!(display_name("01_first_roll.map"), "First Roll");
+        assert_eq!(display_name("corner.map"), "Corner");
+    }
     use crate::minigames::MiniGameKind;
 
     /// Measures a scene whose root is (or isn't) a level, with one 1 m box at y = 0.

@@ -105,6 +105,20 @@ pub fn run() {
             .add_systems(PreUpdate, dev::force_tilt.after(input::read_player_input));
     }
 
+    // For development: `BEVY_BALL_DEV_SCREEN=stats` (or `profiles`, `levels`) opens the menu
+    // on that screen.
+    #[cfg(not(target_family = "wasm"))]
+    if let Some(screen) = std::env::var("BEVY_BALL_DEV_SCREEN")
+        .ok()
+        .and_then(|name| dev::parse_screen(&name))
+    {
+        app.add_systems(
+            OnEnter(state::AppState::Menu),
+            (move |mut next: ResMut<NextState<state::MenuScreen>>| next.set(screen))
+                .after(menu::choose_screen),
+        );
+    }
+
     app.run();
 }
 
@@ -130,6 +144,16 @@ mod dev {
     /// how the ball and camera respond without touching the controls.
     #[derive(Resource)]
     pub struct ForcedTilt(pub Vec2);
+
+    pub fn parse_screen(value: &str) -> Option<crate::state::MenuScreen> {
+        use crate::state::MenuScreen;
+        match value {
+            "stats" => Some(MenuScreen::Stats),
+            "profiles" => Some(MenuScreen::Profiles),
+            "levels" => Some(MenuScreen::LevelSelect),
+            _ => None,
+        }
+    }
 
     /// `"1280x400"` → `(1280, 400)`.
     pub fn parse_size(value: &str) -> Option<(u32, u32)> {
