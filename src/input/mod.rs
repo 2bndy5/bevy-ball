@@ -87,8 +87,36 @@ pub fn motion_wanted(choice: MotionChoice, reading: &MotionReading) -> bool {
 }
 
 /// Makes the way every motion player is holding their phone right now count as level.
+///
+/// It doesn't happen at once: a [`CalibrationCountdown`] gives the player time to settle the
+/// phone first (after the browser turns the screen to landscape, say).
 #[derive(Event, Debug, Clone, Copy)]
 pub struct Calibrate;
+
+/// Ends a [`CalibrationCountdown`] early: "this is level, go".
+#[derive(Event, Debug, Clone, Copy)]
+pub struct SetLevelNow;
+
+/// How long the player gets to settle the phone before its pose counts as level.
+pub const CALIBRATION_GRACE_SECS: f32 = 4.0;
+
+/// Present while motion players are settling their phones before calibrating. Meanwhile their
+/// tilt is zero, and the "original" mini-game stops its clock and the physics, so the grace
+/// period costs no time. When the timer runs out (or on [`SetLevelNow`]), each motion player's
+/// pose at that moment becomes their [`MotionNeutral`].
+#[derive(Resource, Debug, Clone)]
+pub struct CalibrationCountdown(pub Timer);
+
+impl CalibrationCountdown {
+    fn start() -> Self {
+        Self(Timer::from_seconds(CALIBRATION_GRACE_SECS, TimerMode::Once))
+    }
+
+    /// Whole seconds left, counting 4, 3, 2, 1, for the on-screen prompt.
+    pub fn seconds_left(&self) -> u32 {
+        self.0.remaining_secs().ceil() as u32
+    }
+}
 
 /// Spawns player 0 and fills every player's [`TiltInput`] each frame.
 pub struct PlayerInputPlugin;
@@ -101,6 +129,7 @@ impl Plugin for PlayerInputPlugin {
             .add_systems(Startup, spawn_first_player)
             .add_observer(calibrate_on_ball_spawn)
             .add_observer(calibrate)
+            .add_observer(set_level_now)
             // `PreUpdate` runs before `Update`, where gameplay reads the input, so gameplay
             // always sees this frame's input. Bevy updates `ButtonInput` and gamepads in
             // `PreUpdate` too, in `InputSystems`; we run after it.
@@ -111,6 +140,7 @@ impl Plugin for PlayerInputPlugin {
                     // until the attempt is over. (`in_state` is false when there is no
                     // `OriginalPhase` at all, e.g. in the menu, so `not` lets it run there.)
                     apply_motion_choice.run_if(not(in_state(OriginalPhase::Running))),
+                    count_down_calibration.run_if(resource_exists::<CalibrationCountdown>),
                     read_player_input,
                 )
                     .chain()
@@ -151,26 +181,63 @@ fn apply_motion_choice(
     }
 }
 
-/// A new attempt starts level: however the player holds the phone when the ball appears.
+/// A new attempt starts level: a motion player gets the grace period to settle the phone (the
+/// browser may only just have turned the screen to landscape).
 fn calibrate_on_ball_spawn(
     spawned: On<BallSpawned>,
-    reading: Res<MotionReading>,
-    mut neutrals: Query<&mut MotionNeutral>,
+    sources: Query<&InputSource>,
+    mut commands: Commands,
 ) {
-    if let Ok(mut neutral) = neutrals.get_mut(spawned.player) {
-        neutral.0 = reading.gravity;
+    if sources.get(spawned.player) == Ok(&InputSource::MotionSensor) {
+        commands.trigger(Calibrate);
     }
 }
 
-fn calibrate(
-    _calibrate: On<Calibrate>,
-    reading: Res<MotionReading>,
-    mut players: Query<(&InputSource, &mut MotionNeutral)>,
+/// Starts (or restarts) the grace period, if anyone is playing with motion.
+fn calibrate(_calibrate: On<Calibrate>, sources: Query<&InputSource>, mut commands: Commands) {
+    if sources
+        .iter()
+        .any(|source| *source == InputSource::MotionSensor)
+    {
+        commands.insert_resource(CalibrationCountdown::start());
+    }
+}
+
+/// Makes every motion player's current pose level and ends the grace period.
+fn finish_calibration(
+    commands: &mut Commands,
+    reading: &MotionReading,
+    players: &mut Query<(&InputSource, &mut MotionNeutral)>,
 ) {
-    for (source, mut neutral) in &mut players {
+    for (source, mut neutral) in players {
         if *source == InputSource::MotionSensor {
             neutral.0 = reading.gravity;
         }
+    }
+    commands.remove_resource::<CalibrationCountdown>();
+}
+
+fn set_level_now(
+    _set: On<SetLevelNow>,
+    countdown: Option<Res<CalibrationCountdown>>,
+    reading: Res<MotionReading>,
+    mut players: Query<(&InputSource, &mut MotionNeutral)>,
+    mut commands: Commands,
+) {
+    if countdown.is_some() {
+        finish_calibration(&mut commands, &reading, &mut players);
+    }
+}
+
+fn count_down_calibration(
+    time: Res<Time>,
+    mut countdown: ResMut<CalibrationCountdown>,
+    reading: Res<MotionReading>,
+    mut players: Query<(&InputSource, &mut MotionNeutral)>,
+    mut commands: Commands,
+) {
+    if countdown.0.tick(time.delta()).is_finished() {
+        finish_calibration(&mut commands, &reading, &mut players);
     }
 }
 
@@ -195,12 +262,15 @@ pub fn read_player_input(
     gamepads: Query<(Entity, &Gamepad)>,
     config: Res<TiltConfig>,
     reading: Res<MotionReading>,
+    countdown: Option<Res<CalibrationCountdown>>,
     mut players: Query<(&InputSource, &mut TiltInput, Option<&mut MotionNeutral>)>,
 ) {
     let first_gamepad = gamepads.iter().next().map(|(entity, _)| entity);
     for (source, mut input, neutral) in &mut players {
         if *source == InputSource::MotionSensor {
             let tilt = match (reading.gravity, neutral) {
+                // Settling the phone before calibrating: no tilt yet.
+                _ if countdown.is_some() => Vec2::ZERO,
                 (Some(gravity), Some(mut neutral)) => {
                     // No level pose yet (the ball appeared before the first reading): the
                     // first reading is it.
@@ -266,6 +336,8 @@ pub fn read_player_input(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::time::TimeUpdateStrategy;
+
     use crate::{
         ball::BallSpawned, minigames::original::OriginalPhase, motion::gravity_from_orientation,
     };
@@ -407,18 +479,46 @@ mod tests {
         assert_eq!(neutral(&mut app), None);
     }
 
-    #[test]
-    fn ball_spawn_recalibrates() {
-        let reading = gravity_from_orientation(30.0, 0.0);
-        let mut app = motion_app(Some(Vec3::NEG_Z), Some(reading));
-        let player = player_zero(&mut app);
+    /// Lets `seconds` of game time pass, a tenth of a second per update.
+    fn wait(app: &mut App, seconds: f32) {
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(
+            std::time::Duration::from_millis(100),
+        ));
+        for _ in 0..(seconds * 10.0).round() as u32 {
+            app.update();
+        }
+    }
+
+    fn spawn_ball(app: &mut App) {
+        let player = player_zero(app);
         let ball = app.world_mut().spawn_empty().id();
         app.world_mut().trigger(BallSpawned {
             ball,
             player,
             yaw: 0.0,
         });
+        app.world_mut().flush();
+    }
+
+    #[test]
+    fn ball_spawn_recalibrates_after_the_grace_period() {
+        let mut app = motion_app(Some(Vec3::NEG_Z), Some(Vec3::NEG_Z));
+        spawn_ball(&mut app);
+        assert!(app.world().contains_resource::<CalibrationCountdown>());
+        // The player turns the phone the way they'll play during the grace period.
+        let reading = gravity_from_orientation(30.0, 0.0);
+        app.world_mut().resource_mut::<MotionReading>().gravity = Some(reading);
+        wait(&mut app, CALIBRATION_GRACE_SECS + 0.2);
         assert_eq!(neutral(&mut app), Some(reading));
+        assert!(!app.world().contains_resource::<CalibrationCountdown>());
+    }
+
+    #[test]
+    fn ball_spawn_has_no_grace_period_without_motion() {
+        let mut app = app();
+        app.update();
+        spawn_ball(&mut app);
+        assert!(!app.world().contains_resource::<CalibrationCountdown>());
     }
 
     #[test]
@@ -455,11 +555,43 @@ mod tests {
     }
 
     #[test]
-    fn calibrate_resets_the_neutral() {
-        let reading = gravity_from_orientation(30.0, 0.0);
-        let mut app = motion_app(Some(Vec3::NEG_Z), Some(reading));
+    fn calibrate_waits_for_the_grace_period_without_tilting() {
+        let mut app = motion_app(Some(Vec3::NEG_Z), Some(Vec3::NEG_Z));
         app.world_mut().trigger(Calibrate);
+        app.world_mut().flush();
+        // Turning the phone during the grace period doesn't roll the ball...
+        let reading = gravity_from_orientation(30.0, 0.0);
+        app.world_mut().resource_mut::<MotionReading>().gravity = Some(reading);
+        wait(&mut app, CALIBRATION_GRACE_SECS - 0.5);
+        assert_eq!(player_zero_tilt(&mut app), Vec2::ZERO);
+        assert_eq!(neutral(&mut app), Some(Vec3::NEG_Z));
+        // ...and when it ends, that pose is level.
+        wait(&mut app, 0.7);
         assert_eq!(neutral(&mut app), Some(reading));
+        assert!(!app.world().contains_resource::<CalibrationCountdown>());
+        assert_eq!(player_zero_tilt(&mut app), Vec2::ZERO);
+    }
+
+    #[test]
+    fn set_level_now_skips_the_rest_of_the_grace_period() {
+        let mut app = motion_app(Some(Vec3::NEG_Z), Some(Vec3::NEG_Z));
+        app.world_mut().trigger(Calibrate);
+        app.world_mut().flush();
+        let reading = gravity_from_orientation(30.0, 0.0);
+        app.world_mut().resource_mut::<MotionReading>().gravity = Some(reading);
+        app.world_mut().trigger(SetLevelNow);
+        app.update();
+        assert_eq!(neutral(&mut app), Some(reading));
+        assert!(!app.world().contains_resource::<CalibrationCountdown>());
+    }
+
+    #[test]
+    fn calibrate_does_nothing_without_motion() {
+        let mut app = app();
+        app.update();
+        app.world_mut().trigger(Calibrate);
+        app.world_mut().flush();
+        assert!(!app.world().contains_resource::<CalibrationCountdown>());
     }
 
     #[test]

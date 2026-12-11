@@ -7,7 +7,7 @@
 use bevy::prelude::*;
 
 use crate::{
-    input::{Calibrate, InputSource, Player},
+    input::{Calibrate, CalibrationCountdown, InputSource, Player, SetLevelNow},
     menu::BackToMenu,
     minigames::original::{
         FailReason, LastWin, LevelTitle, NextLevel, OriginalPhase, Outcome, RetryLevel, Run,
@@ -42,6 +42,14 @@ pub struct HudMenuButton;
 #[derive(Component, Debug)]
 pub struct HudCalibrateButton;
 
+/// The "hold the phone the way you'll play" prompt shown during a [`CalibrationCountdown`].
+#[derive(Component, Debug)]
+struct CalibrationPrompt;
+
+/// The prompt's text, which counts the seconds down.
+#[derive(Component, Debug)]
+struct CalibrationPromptText;
+
 /// Below this many seconds the clock turns red.
 const HURRY_SECONDS: f32 = 10.0;
 
@@ -55,7 +63,8 @@ impl Plugin for HudPlugin {
         app.add_systems(OnEnter(MiniGame::Original), spawn_hud)
             .add_systems(
                 Update,
-                (update_hud, show_calibrate).run_if(in_state(MiniGame::Original)),
+                (update_hud, show_calibrate, show_calibration_prompt)
+                    .run_if(in_state(MiniGame::Original)),
             )
             // After the win is recorded, so the panel can show its stars and top-ten place.
             .add_systems(
@@ -104,6 +113,67 @@ fn spawn_hud(mut commands: Commands) {
             ),
         ],
     ));
+
+    // The calibration prompt: a box across the middle of the screen, hidden until a
+    // `CalibrationCountdown` starts. `PositionType::Absolute` takes it out of the HUD's row
+    // layout, placing it by `top`/`left`/`right` instead.
+    commands.spawn((
+        Name::new("Calibration prompt"),
+        DespawnOnExit(MiniGame::Original),
+        CalibrationPrompt,
+        Node {
+            display: Display::None,
+            position_type: PositionType::Absolute,
+            top: percent(30),
+            left: px(0),
+            right: px(0),
+            justify_content: JustifyContent::Center,
+            ..default()
+        },
+        children![(
+            Node {
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                row_gap: px(16),
+                padding: UiRect::all(px(24)),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.7)),
+            children![
+                (CalibrationPromptText, label("", 32.0)),
+                // Tap-only like the HUD buttons; skips the rest of the wait.
+                tap_button("Set level now", SetLevelNow),
+            ],
+        )],
+    ));
+}
+
+/// Shows the calibration prompt, counting down, while players settle their phones.
+fn show_calibration_prompt(
+    countdown: Option<Res<CalibrationCountdown>>,
+    mut prompts: Query<&mut Node, With<CalibrationPrompt>>,
+    mut texts: Query<&mut Text, With<CalibrationPromptText>>,
+) {
+    let display = if countdown.is_some() {
+        Display::Flex
+    } else {
+        Display::None
+    };
+    for mut node in &mut prompts {
+        if node.display != display {
+            node.display = display;
+        }
+    }
+    if let Some(countdown) = countdown {
+        let message = format!(
+            "Hold the phone the way you'll play\nLevel is set in {}",
+            countdown.seconds_left()
+        );
+        for mut text in &mut texts {
+            // `set_if_neq` only marks the text changed (and re-laid-out) when it differs.
+            text.set_if_neq(Text(message.clone()));
+        }
+    }
 }
 
 /// Shows the Calibrate button only while player 0 tilts with the phone.
@@ -358,6 +428,27 @@ mod tests {
         world.entity_mut(player).insert(InputSource::MotionSensor);
         world.run_system_cached(show_calibrate).unwrap();
         assert_ne!(world.get::<Node>(button).unwrap().display, Display::None);
+    }
+
+    #[test]
+    fn calibration_prompt_counts_down_while_calibrating() {
+        use crate::input::CalibrationCountdown;
+        let mut world = World::new();
+        let prompt = world.spawn((CalibrationPrompt, Node::default())).id();
+        let text = world.spawn((CalibrationPromptText, label("", 28.0))).id();
+        world.run_system_cached(show_calibration_prompt).unwrap();
+        assert_eq!(world.get::<Node>(prompt).unwrap().display, Display::None);
+
+        let mut countdown = CalibrationCountdown(Timer::from_seconds(4.0, TimerMode::Once));
+        countdown.0.tick(std::time::Duration::from_secs_f32(1.5));
+        world.insert_resource(countdown);
+        world.run_system_cached(show_calibration_prompt).unwrap();
+        assert_ne!(world.get::<Node>(prompt).unwrap().display, Display::None);
+        assert!(world.get::<Text>(text).unwrap().0.contains("3"));
+
+        world.remove_resource::<CalibrationCountdown>();
+        world.run_system_cached(show_calibration_prompt).unwrap();
+        assert_eq!(world.get::<Node>(prompt).unwrap().display, Display::None);
     }
 
     #[test]

@@ -14,6 +14,7 @@ use bevy_trenchbroom::physics::SceneCollidersReady;
 use crate::{
     ball::Ball,
     camera::PlayerCamera,
+    input::CalibrationCountdown,
     level::{
         Coin, CurrentLevel, FallZone, Goal, LevelBounds, LevelRoot, LevelSet, LevelSets,
         Worldspawn, despawn_level, spawn_level,
@@ -95,7 +96,8 @@ impl Plugin for OriginalPlugin {
                 (
                     handle_contacts,
                     check_fell_below,
-                    tick_clock,
+                    // The grace period before calibrating costs no time.
+                    tick_clock.run_if(not(resource_exists::<CalibrationCountdown>)),
                     finish_when_over,
                 )
                     .chain()
@@ -112,6 +114,7 @@ impl Plugin for OriginalPlugin {
                     results_input.run_if(in_state(OriginalPhase::Results)),
                 ),
             )
+            .add_systems(Update, pause_physics_while_calibrating)
             .add_systems(OnEnter(OriginalPhase::Results), record_win_once)
             .add_systems(OnExit(MiniGame::Original), leave_original);
     }
@@ -231,6 +234,24 @@ fn check_fell_below(
 fn tick_clock(time: Res<Time>, run: Option<ResMut<Run>>) {
     if let Some(mut run) = run {
         run.0.tick(time.delta_secs());
+    }
+}
+
+/// Freezes the physics (so the ball) while players settle their phones before calibrating,
+/// and lets it go again after. Avian steps the world with its own clock, `Time<Physics>`,
+/// which can be paused on its own while the rest of the game (the countdown, the UI) runs.
+fn pause_physics_while_calibrating(
+    countdown: Option<Res<CalibrationCountdown>>,
+    time: Option<ResMut<Time<Physics>>>,
+) {
+    let Some(mut time) = time else {
+        return;
+    };
+    let calibrating = countdown.is_some();
+    if calibrating && !time.is_paused() {
+        time.pause();
+    } else if !calibrating && time.is_paused() {
+        time.unpause();
     }
 }
 
@@ -357,6 +378,7 @@ fn leave_original(
     commands.remove_resource::<LevelTitle>();
     commands.remove_resource::<LevelGoals>();
     commands.remove_resource::<LastWin>();
+    commands.remove_resource::<CalibrationCountdown>();
 }
 
 /// Everything needed to swap the level being played.
@@ -443,12 +465,13 @@ fn next_level(
 
 #[cfg(test)]
 mod tests {
-    use avian3d::prelude::CollisionStart;
+    use avian3d::prelude::{CollisionStart, Physics, PhysicsTime};
     use bevy::state::app::StatesPlugin;
 
     use super::*;
     use crate::{
         ball::Ball,
+        input::CalibrationCountdown,
         level::{Coin, Goal},
         progress::StarGoals,
         save::Save,
@@ -668,6 +691,42 @@ mod tests {
             *app.world().resource::<State<OriginalPhase>>().get(),
             OriginalPhase::Results
         );
+    }
+
+    fn countdown() -> CalibrationCountdown {
+        CalibrationCountdown(Timer::from_seconds(4.0, TimerMode::Once))
+    }
+
+    #[test]
+    fn calibrating_stops_the_clock_and_the_physics() {
+        let (mut app, _) = app(0);
+        app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            std::time::Duration::from_millis(100),
+        ));
+        app.init_resource::<Time<Physics>>();
+        app.insert_resource(countdown());
+        for _ in 0..5 {
+            app.update();
+        }
+        assert_eq!(app.world().resource::<Run>().0.time_left, 60.0);
+        assert!(app.world().resource::<Time<Physics>>().is_paused());
+
+        app.world_mut().remove_resource::<CalibrationCountdown>();
+        app.update();
+        app.update();
+        assert!(app.world().resource::<Run>().0.time_left < 60.0);
+        assert!(!app.world().resource::<Time<Physics>>().is_paused());
+    }
+
+    #[test]
+    fn leaving_the_game_ends_calibration() {
+        let (mut app, _) = app(0);
+        app.insert_resource(countdown());
+        app.world_mut()
+            .resource_mut::<NextState<AppState>>()
+            .set(AppState::Menu);
+        app.update();
+        assert!(!app.world().contains_resource::<CalibrationCountdown>());
     }
 
     #[test]
