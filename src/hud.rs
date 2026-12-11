@@ -5,13 +5,17 @@
 //! draws text, and children nest inside their parent's box. A marker component
 //! ([`HudField`]) lets a system find the pieces it updates.
 use bevy::prelude::*;
-use bevy::ui_widgets::observe;
 
 use crate::{
+    menu::BackToMenu,
     minigames::original::{
-        FailReason, LevelTitle, NextLevel, OriginalPhase, Outcome, RetryLevel, Run,
+        FailReason, LastWin, LevelTitle, NextLevel, OriginalPhase, Outcome, RetryLevel, Run,
+        record_win_once,
     },
+    progress::star_count,
+    save::Save,
     state::MiniGame,
+    ui::{DefaultFocus, TEXT, button, coloured_label, label},
 };
 
 /// Seconds shown with one decimal, rounded *down* so "0.0" only shows when time is really up.
@@ -31,7 +35,6 @@ enum HudField {
 /// Below this many seconds the clock turns red.
 const HURRY_SECONDS: f32 = 10.0;
 
-const TEXT: Color = Color::srgb(0.95, 0.95, 0.95);
 const HURRY: Color = Color::srgb(1.0, 0.35, 0.3);
 const OPEN: Color = Color::srgb(0.4, 1.0, 0.55);
 
@@ -41,21 +44,12 @@ impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(OnEnter(MiniGame::Original), spawn_hud)
             .add_systems(Update, update_hud.run_if(in_state(MiniGame::Original)))
-            .add_systems(OnEnter(OriginalPhase::Results), spawn_results);
+            // After the win is recorded, so the panel can show its stars and top-ten place.
+            .add_systems(
+                OnEnter(OriginalPhase::Results),
+                spawn_results.after(record_win_once),
+            );
     }
-}
-
-fn label(text: String, size: f32) -> impl Bundle {
-    (
-        Text::new(text),
-        TextFont {
-            font_size: size.into(),
-            ..default()
-        },
-        TextColor(TEXT),
-        // A dark outline-ish shadow keeps text readable over the bright floor.
-        TextShadow::default(),
-    )
 }
 
 fn spawn_hud(mut commands: Commands) {
@@ -71,11 +65,18 @@ fn spawn_hud(mut commands: Commands) {
             ..default()
         },
         children![
-            (HudField::Title, label(String::new(), 28.0)),
-            (HudField::Clock, label(String::new(), 40.0)),
-            (HudField::Coins, label(String::new(), 28.0)),
+            (HudField::Title, label("", 28.0)),
+            (HudField::Clock, label("", 40.0)),
+            (HudField::Coins, label("", 28.0)),
         ],
     ));
+}
+
+/// Empties a text, without marking it changed (and re-laid-out) every frame when already empty.
+fn clear(text: &mut Mut<Text>) {
+    if !text.0.is_empty() {
+        text.0.clear();
+    }
 }
 
 fn update_hud(
@@ -85,13 +86,18 @@ fn update_hud(
 ) {
     for (field, mut text, mut color) in &mut fields {
         match field {
-            HudField::Title => {
-                if let Some(title) = title.as_ref().filter(|t| t.is_changed()) {
-                    text.0.clone_from(&title.0);
-                }
-            }
+            HudField::Title => match &title {
+                Some(title) if title.is_changed() => text.0.clone_from(&title.0),
+                Some(_) => {}
+                None => clear(&mut text),
+            },
             HudField::Clock => {
-                let Some(run) = &run else { continue };
+                // Between attempts (after Retry/Next, before the level is ready) show nothing
+                // rather than the last attempt's numbers.
+                let Some(run) = &run else {
+                    clear(&mut text);
+                    continue;
+                };
                 text.0 = format_time(run.0.time_left);
                 color.0 = if run.0.time_left < HURRY_SECONDS {
                     HURRY
@@ -100,10 +106,13 @@ fn update_hud(
                 };
             }
             HudField::Coins => {
-                let Some(run) = &run else { continue };
+                let Some(run) = &run else {
+                    clear(&mut text);
+                    continue;
+                };
                 let run = &run.0;
                 text.0 = if run.goal_unlocked() {
-                    format!("Coins {}  ·  Goal open!", run.coins)
+                    format!("Coins {}  -  Goal open!", run.coins)
                 } else {
                     format!("Coins {} / {}", run.coins, run.coins_required)
                 };
@@ -113,26 +122,28 @@ fn update_hud(
     }
 }
 
-/// A clickable button that triggers `event` (the same thing its keyboard shortcut does).
-fn button(text: &str, event: impl Event<Trigger<'static>: Default> + Copy) -> impl Bundle {
+/// Gold for stars earned for the first time.
+const NEW_STAR: Color = Color::srgb(1.0, 0.82, 0.25);
+/// Dim for stars not earned, and for other people's top-ten rows next to yours.
+const DIM: Color = Color::srgba(0.95, 0.95, 0.95, 0.35);
+
+/// Text that keeps its size when space runs out (flexbox would otherwise squash it).
+fn fixed(text: impl Bundle) -> impl Bundle {
     (
+        text,
         Node {
-            padding: UiRect::axes(px(24), px(12)),
-            border_radius: BorderRadius::all(px(8)),
+            flex_shrink: 0.0,
             ..default()
         },
-        BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.15)),
-        children![label(text.to_string(), 26.0)],
-        // `observe` adds an *entity* observer: it runs only when this button is clicked.
-        // (A bare `Observer` component here would instead turn the button itself into a global
-        // observer of every click.)
-        observe(move |_: On<PointerClick>, mut commands: Commands| {
-            commands.trigger(event);
-        }),
     )
 }
 
-fn spawn_results(run: Option<Res<Run>>, mut commands: Commands) {
+fn spawn_results(
+    run: Option<Res<Run>>,
+    last_win: Option<Res<LastWin>>,
+    save: Res<Save>,
+    mut commands: Commands,
+) {
     let Some(outcome) = run.as_ref().and_then(|run| run.0.outcome().copied()) else {
         return;
     };
@@ -140,7 +151,7 @@ fn spawn_results(run: Option<Res<Run>>, mut commands: Commands) {
         Outcome::Won { time_left, coins } => (
             "Goal!".to_string(),
             format!(
-                "{} seconds to spare  ·  {coins} coins",
+                "{} seconds to spare  -  {coins} coins",
                 format_time(time_left)
             ),
         ),
@@ -148,6 +159,11 @@ fn spawn_results(run: Option<Res<Run>>, mut commands: Commands) {
         Outcome::Failed(FailReason::Fell) => ("Fell off!".to_string(), String::new()),
     };
     let won = matches!(outcome, Outcome::Won { .. });
+    let top_ten = last_win
+        .as_ref()
+        .and_then(|win| save.0.levels.get(&win.level_key))
+        .map(|level| level.top_ten.clone())
+        .unwrap_or_default();
 
     let panel = commands
         .spawn((
@@ -156,32 +172,104 @@ fn spawn_results(run: Option<Res<Run>>, mut commands: Commands) {
             Node {
                 width: percent(100),
                 height: percent(100),
+                // Without this the panel would grow to fit its contents in a short window
+                // (a flex item's minimum height defaults to its content height), and the
+                // top ten below could never shrink.
+                min_height: px(0),
                 flex_direction: FlexDirection::Column,
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
-                row_gap: px(16),
+                row_gap: px(12),
+                padding: UiRect::all(px(24)),
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.45)),
+            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.55)),
         ))
         .id();
     commands.entity(panel).with_children(|panel| {
-        panel.spawn(label(heading, 64.0));
+        panel.spawn(fixed(label(heading, 64.0)));
         if !detail.is_empty() {
-            panel.spawn(label(detail, 28.0));
+            panel.spawn(fixed(label(detail, 28.0)));
         }
+
+        if let Some(win) = &last_win {
+            let report = win.report;
+            // This run's stars: gold if new, white if earned before, dim if missed. (ASCII
+            // only: Bevy's built-in font has no star glyphs.)
+            panel
+                .spawn(Node {
+                    column_gap: px(12),
+                    align_items: AlignItems::Center,
+                    flex_shrink: 0.0,
+                    ..default()
+                })
+                .with_children(|row| {
+                    for (i, name) in ["coins", "time", "fast"].into_iter().enumerate() {
+                        let colour = if report.new_stars[i] {
+                            NEW_STAR
+                        } else if report.run_stars[i] {
+                            TEXT
+                        } else {
+                            DIM
+                        };
+                        let star = if report.run_stars[i] { "[*]" } else { "[ ]" };
+                        row.spawn(coloured_label(format!("{star} {name}"), 28.0, colour));
+                    }
+                    row.spawn(label(
+                        format!("   {} / 3 on this level", star_count(report.level_stars)),
+                        22.0,
+                    ));
+                });
+
+            // The top ten. This box is the one thing allowed to shrink: in a short window its
+            // rows are cut off from the bottom (`Overflow::clip_y`) instead of squashing the
+            // heading or pushing the buttons off screen.
+            panel
+                .spawn(Node {
+                    flex_direction: FlexDirection::Column,
+                    flex_shrink: 1.0,
+                    min_height: px(0),
+                    overflow: Overflow::clip_y(),
+                    row_gap: px(4),
+                    ..default()
+                })
+                .with_children(|list| {
+                    list.spawn(fixed(label("Top ten", 24.0)));
+                    for (i, entry) in top_ten.iter().enumerate() {
+                        let mine = report.rank == Some(i);
+                        let row = format!(
+                            "{:>2}. {:<12} {}* {:>5} s  {} coins",
+                            i + 1,
+                            entry.profile,
+                            entry.stars,
+                            format_time(entry.time_left),
+                            entry.coins
+                        );
+                        list.spawn(fixed(coloured_label(
+                            row,
+                            22.0,
+                            if mine { NEW_STAR } else { TEXT },
+                        )));
+                    }
+                });
+        }
+
         panel
             .spawn(Node {
                 column_gap: px(16),
+                flex_shrink: 0.0,
                 ..default()
             })
             .with_children(|buttons| {
+                // Focus starts on Next after a win, Retry after a loss, so Enter / gamepad
+                // South does the obvious thing.
                 if won {
-                    buttons.spawn(button("Next  (Enter)", NextLevel));
+                    buttons.spawn((button("Next  (Enter)", NextLevel), DefaultFocus));
                     buttons.spawn(button("Retry  (R)", RetryLevel));
                 } else {
-                    buttons.spawn(button("Retry  (Enter / R)", RetryLevel));
+                    buttons.spawn((button("Retry  (Enter / R)", RetryLevel), DefaultFocus));
                 }
+                buttons.spawn(button("Menu  (Esc)", BackToMenu));
             });
     });
 }
@@ -190,56 +278,20 @@ fn spawn_results(run: Option<Res<Run>>, mut commands: Commands) {
 mod tests {
     use super::*;
 
-    /// A fake click on `target`, as the picking backend would send it.
-    fn click(target: Entity) -> PointerClick {
-        use bevy::camera::NormalizedRenderTarget;
-        use bevy::picking::backend::HitData;
-        use bevy::picking::pointer::{Location, PointerButton, PointerId};
-        let location = Location {
-            target: NormalizedRenderTarget::None {
-                width: 1,
-                height: 1,
-            },
-            position: Vec2::ZERO,
-        };
-        PointerClick {
-            entity: target,
-            pointer: Pointer::new(PointerId::Mouse, location),
-            button: PointerButton::Primary,
-            hit: HitData::new(Entity::PLACEHOLDER, 0.0, None, None),
-            duration: std::time::Duration::ZERO,
-            count: 1,
-        }
-    }
-
-    #[derive(Resource, Default)]
-    struct Retries(u32);
-
     #[test]
-    fn clicking_a_button_triggers_its_event() {
+    fn hud_clears_without_a_run() {
         let mut world = World::new();
-        world.init_resource::<Retries>();
-        world.add_observer(|_: On<RetryLevel>, mut retries: ResMut<Retries>| retries.0 += 1);
-        let retry = world.spawn(button("Retry", RetryLevel)).id();
-        let other = world.spawn(Node::default()).id();
-
-        // A click elsewhere must not retry...
-        world.trigger(click(other));
-        world.flush();
-        assert_eq!(
-            world.resource::<Retries>().0,
-            0,
-            "a click elsewhere retried"
-        );
-
-        // ...but clicking the button must.
-        world.trigger(click(retry));
-        world.flush();
-        assert_eq!(
-            world.resource::<Retries>().0,
-            1,
-            "clicking Retry did not retry"
-        );
+        let clock = world.spawn((HudField::Clock, label("12.3", 40.0))).id();
+        let coins = world
+            .spawn((HudField::Coins, label("Coins 1 / 2", 28.0)))
+            .id();
+        let title = world
+            .spawn((HudField::Title, label("Old level", 28.0)))
+            .id();
+        world.run_system_cached(update_hud).unwrap();
+        for field in [clock, coins, title] {
+            assert_eq!(world.get::<Text>(field).unwrap().0, "");
+        }
     }
 
     #[test]

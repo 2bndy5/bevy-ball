@@ -13,10 +13,14 @@ use bevy_trenchbroom::physics::SceneCollidersReady;
 
 use crate::{
     ball::Ball,
+    camera::PlayerCamera,
     level::{
         Coin, CurrentLevel, FallZone, Goal, LevelBounds, LevelRoot, LevelSet, LevelSets,
         Worldspawn, despawn_level, spawn_level,
     },
+    menu::BackToMenu,
+    progress::{StarGoals, WinReport, level_key},
+    save::Save,
     state::MiniGame,
 };
 
@@ -55,9 +59,22 @@ pub struct LevelTitle(pub String);
 #[derive(Event, Debug, Clone, Copy)]
 pub struct RetryLevel;
 
-/// Ask to play the next level (after the last, back to the first).
+/// Ask to play the next level (after the last one, back to level select).
 #[derive(Event, Debug, Clone, Copy)]
 pub struct NextLevel;
+
+/// The current level's star goals (from its `worldspawn`).
+#[derive(Resource, Debug, Clone, Copy)]
+pub struct LevelGoals(pub StarGoals);
+
+/// What the last win earned, for the results screen. Present only after a recorded win, until
+/// the next attempt starts; its presence also stops a win being recorded twice.
+#[derive(Resource, Debug, Clone)]
+pub struct LastWin {
+    pub report: WinReport,
+    /// The level's save key (see [`level_key`]), to look up its top ten.
+    pub level_key: String,
+}
 
 /// Marks the light that floats over a goal, red while locked and green once open.
 #[derive(Component)]
@@ -90,8 +107,13 @@ impl Plugin for OriginalPlugin {
             )
             .add_systems(
                 Update,
-                results_input.run_if(in_state(OriginalPhase::Results)),
-            );
+                (
+                    abandon_input.run_if(in_state(OriginalPhase::Running)),
+                    results_input.run_if(in_state(OriginalPhase::Results)),
+                ),
+            )
+            .add_systems(OnEnter(OriginalPhase::Results), record_win_once)
+            .add_systems(OnExit(MiniGame::Original), leave_original);
     }
 }
 
@@ -119,6 +141,7 @@ fn start_run(
         settings.coins_required,
     )));
     commands.insert_resource(LevelTitle(settings.title.clone()));
+    commands.insert_resource(LevelGoals(settings.star_goals()));
     next_phase.set(OriginalPhase::Running);
 
     for goal in children.iter_descendants(root) {
@@ -230,28 +253,110 @@ fn show_goal_lock(run: Res<Run>, mut beacons: Query<&mut PointLight, With<GoalBe
     }
 }
 
-/// On the results screen: Enter / gamepad South moves on (or retries after a fail), R / gamepad
-/// East retries.
+/// On reaching the results screen after a win: save the stars, bests and top-ten entry for
+/// the active profile, and keep the report for the results screen.
+///
+/// Runs on `OnEnter(OriginalPhase::Results)`, which can run again without a new win (e.g. if
+/// the phase is set to `Results` twice), so an existing [`LastWin`] means "already recorded".
+#[allow(clippy::too_many_arguments)]
+pub fn record_win_once(
+    run: Option<Res<Run>>,
+    goals: Option<Res<LevelGoals>>,
+    last_win: Option<Res<LastWin>>,
+    current: Option<Res<CurrentLevel>>,
+    sets: Option<Res<LevelSets>>,
+    set_assets: Option<Res<Assets<LevelSet>>>,
+    save: Option<ResMut<Save>>,
+    mut commands: Commands,
+) {
+    let Some(mut save) = save else { return };
+    if last_win.is_some() {
+        return;
+    }
+    let Some(Outcome::Won { time_left, coins }) = run.and_then(|run| run.0.outcome().copied())
+    else {
+        return;
+    };
+    let Some(profile) = save.0.active_profile.clone() else {
+        info!("Won, but no profile is active, so nothing was recorded");
+        return;
+    };
+    let (Some(current), Some(sets), Some(set_assets)) = (current, sets, set_assets) else {
+        return;
+    };
+    let Some(file) = sets
+        .0
+        .get(&current.mini_game)
+        .and_then(|handle| set_assets.get(handle))
+        .and_then(|set| set.levels.get(current.index))
+    else {
+        return;
+    };
+    let key = level_key(current.mini_game, file);
+    let goals = goals.map(|goals| goals.0).unwrap_or_default();
+    let report = save.0.record_win(&key, &profile, goals, time_left, coins);
+    commands.insert_resource(LastWin {
+        report,
+        level_key: key,
+    });
+}
+
+/// Esc, or gamepad Start/Select: the player wants out.
+fn wants_menu(keys: &Option<Res<ButtonInput<KeyCode>>>, gamepads: &Query<&Gamepad>) -> bool {
+    keys.as_ref()
+        .is_some_and(|keys| keys.just_pressed(KeyCode::Escape))
+        || gamepads.iter().any(|pad| {
+            pad.just_pressed(GamepadButton::Start) || pad.just_pressed(GamepadButton::Select)
+        })
+}
+
+/// During a run: Esc / Start / Select abandons it (nothing is recorded) and opens the menu.
+fn abandon_input(
+    keys: Option<Res<ButtonInput<KeyCode>>>,
+    gamepads: Query<&Gamepad>,
+    mut commands: Commands,
+) {
+    if wants_menu(&keys, &gamepads) {
+        commands.trigger(BackToMenu);
+    }
+}
+
+/// On the results screen: R / gamepad East retries, Esc / Start / Select opens the menu.
+/// (Enter / gamepad South press the focused button, which starts on Next or Retry; see
+/// [`crate::ui`].)
 fn results_input(
     keys: Option<Res<ButtonInput<KeyCode>>>,
     gamepads: Query<&Gamepad>,
-    run: Option<Res<Run>>,
     mut commands: Commands,
 ) {
-    let pressed = |key: KeyCode, button: GamepadButton| {
-        keys.as_ref().is_some_and(|keys| keys.just_pressed(key))
-            || gamepads.iter().any(|pad| pad.just_pressed(button))
-    };
-    let won = run.is_some_and(|run| matches!(run.0.outcome(), Some(Outcome::Won { .. })));
-    if pressed(KeyCode::KeyR, GamepadButton::East) {
+    if wants_menu(&keys, &gamepads) {
+        commands.trigger(BackToMenu);
+    } else if keys
+        .as_ref()
+        .is_some_and(|keys| keys.just_pressed(KeyCode::KeyR))
+        || gamepads
+            .iter()
+            .any(|pad| pad.just_pressed(GamepadButton::East))
+    {
         commands.trigger(RetryLevel);
-    } else if pressed(KeyCode::Enter, GamepadButton::South) {
-        if won {
-            commands.trigger(NextLevel);
-        } else {
-            commands.trigger(RetryLevel);
-        }
     }
+}
+
+/// Leaving "original" (back to the menu): remove the level, balls, cameras and the attempt.
+fn leave_original(
+    mut commands: Commands,
+    roots: Query<Entity, With<LevelRoot>>,
+    balls: Query<Entity, With<Ball>>,
+    cameras: Query<Entity, With<PlayerCamera>>,
+) {
+    despawn_level(&mut commands, &roots);
+    for entity in balls.iter().chain(&cameras) {
+        commands.entity(entity).despawn();
+    }
+    commands.remove_resource::<Run>();
+    commands.remove_resource::<LevelTitle>();
+    commands.remove_resource::<LevelGoals>();
+    commands.remove_resource::<LastWin>();
 }
 
 /// Everything needed to swap the level being played.
@@ -271,6 +376,8 @@ fn restart(
         commands.entity(ball).despawn();
     }
     commands.remove_resource::<Run>();
+    commands.remove_resource::<LevelTitle>();
+    commands.remove_resource::<LastWin>();
     spawn_level(commands, asset_server, sets, set_assets, current);
     next_phase.set(OriginalPhase::Running);
 }
@@ -315,8 +422,13 @@ fn next_level(
         .0
         .get(&current.mini_game)
         .and_then(|handle| set_assets.get(handle))
-        .map_or(1, |set| set.levels.len().max(1));
-    current.index = (current.index + 1) % count;
+        .map_or(1, |set| set.levels.len());
+    if current.index + 1 >= count {
+        // That was the last level: back to level select.
+        commands.trigger(BackToMenu);
+        return;
+    }
+    current.index += 1;
     restart(
         &mut commands,
         &asset_server,
@@ -338,6 +450,8 @@ mod tests {
     use crate::{
         ball::Ball,
         level::{Coin, Goal},
+        progress::StarGoals,
+        save::Save,
         state::{AppState, StatePlugin},
     };
 
@@ -364,6 +478,168 @@ mod tests {
             body1: Some(other),
             body2: Some(ball),
         });
+    }
+
+    /// "original" with a two-level set loaded, playing level `index`.
+    fn app_with_set(index: usize) -> App {
+        use crate::{
+            level::{CurrentLevel, LevelSet, LevelSets},
+            minigames::MiniGameKind,
+        };
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            StatesPlugin,
+            AssetPlugin::default(),
+            // Spawning a level loads its scene asset.
+            bevy::world_serialization::WorldSerializationPlugin,
+            crate::GamePlugin,
+        ))
+        .init_asset::<LevelSet>()
+        .add_message::<CollisionStart>();
+        let set = app
+            .world_mut()
+            .resource_mut::<Assets<LevelSet>>()
+            .add(LevelSet {
+                levels: vec!["a.map".into(), "b.map".into()],
+            });
+        let mut sets = LevelSets::default();
+        sets.0.insert(MiniGameKind::Original, set);
+        app.insert_resource(sets);
+        app.insert_resource(CurrentLevel {
+            mini_game: MiniGameKind::Original,
+            index,
+        });
+        app.world_mut()
+            .resource_mut::<NextState<AppState>>()
+            .set(AppState::Playing);
+        app.update();
+        app
+    }
+
+    #[test]
+    fn next_on_the_last_level_returns_to_level_select() {
+        let mut app = app_with_set(1);
+        app.world_mut().trigger(NextLevel);
+        app.update();
+        app.update();
+        assert_eq!(
+            *app.world().resource::<State<AppState>>().get(),
+            AppState::Menu
+        );
+
+        let mut app = app_with_set(0);
+        app.world_mut().trigger(NextLevel);
+        app.update();
+        assert_eq!(
+            *app.world().resource::<State<AppState>>().get(),
+            AppState::Playing
+        );
+        assert_eq!(
+            app.world().resource::<crate::level::CurrentLevel>().index,
+            1
+        );
+    }
+
+    const GOALS: StarGoals = StarGoals {
+        coins: 0,
+        time: 10.0,
+        time_hard: 50.0,
+    };
+
+    /// Playing level `a.map` of a two-level set with a run in progress, one ball, and (maybe)
+    /// an active profile.
+    fn app_recording(profile: Option<&str>) -> (App, Entity) {
+        let mut app = app_with_set(0);
+        if let Some(name) = profile {
+            app.world_mut()
+                .resource_mut::<Save>()
+                .0
+                .add_profile(name)
+                .unwrap();
+        }
+        app.insert_resource(Run(RunState::new(60.0, 0)));
+        app.insert_resource(LevelGoals(GOALS));
+        let player = app.world_mut().spawn_empty().id();
+        let ball = app.world_mut().spawn(Ball { player }).id();
+        (app, ball)
+    }
+
+    fn win(app: &mut App, ball: Entity) {
+        let goal = app.world_mut().spawn(Goal).id();
+        touch(app, ball, goal);
+        app.update();
+        app.update();
+        assert_eq!(
+            *app.world().resource::<State<OriginalPhase>>().get(),
+            OriginalPhase::Results
+        );
+    }
+
+    fn top_ten_len(app: &App) -> usize {
+        app.world()
+            .resource::<Save>()
+            .0
+            .levels
+            .get("original/a.map")
+            .map_or(0, |level| level.top_ten.len())
+    }
+
+    #[test]
+    fn win_is_recorded_once() {
+        let (mut app, ball) = app_recording(Some("Sam"));
+        win(&mut app, ball);
+        assert_eq!(top_ten_len(&app), 1);
+        for _ in 0..3 {
+            app.update();
+        }
+        assert_eq!(top_ten_len(&app), 1);
+
+        // Entering Results again without a new win records nothing more.
+        app.world_mut()
+            .resource_mut::<NextState<OriginalPhase>>()
+            .set(OriginalPhase::Results);
+        app.update();
+        app.update();
+        assert_eq!(top_ten_len(&app), 1);
+
+        // Retry and Menu pressed on the same frame: still one entry, no panic.
+        let mut keys = ButtonInput::<KeyCode>::default();
+        keys.press(KeyCode::KeyR);
+        keys.press(KeyCode::Escape);
+        app.insert_resource(keys);
+        app.update();
+        app.update();
+        assert_eq!(top_ten_len(&app), 1);
+    }
+
+    #[test]
+    fn losing_records_nothing() {
+        let (mut app, ball) = app_recording(Some("Sam"));
+        let zone = app.world_mut().spawn(FallZone).id();
+        touch(&mut app, ball, zone);
+        app.update();
+        app.update();
+        assert!(app.world().resource::<Save>().0.levels.is_empty());
+    }
+
+    #[test]
+    fn win_without_profile_records_nothing() {
+        let (mut app, ball) = app_recording(None);
+        win(&mut app, ball);
+        assert!(app.world().resource::<Save>().0.levels.is_empty());
+        assert!(!app.world().contains_resource::<LastWin>());
+    }
+
+    #[test]
+    fn win_reports_new_stars() {
+        let (mut app, ball) = app_recording(Some("Sam"));
+        win(&mut app, ball);
+        let report = app.world().resource::<LastWin>().report;
+        // 60 s left at most (one or two frames used): coins (0 needed) and both time stars.
+        assert_eq!(report.run_stars, [true, true, true]);
+        assert_eq!(report.new_stars, [true, true, true]);
+        assert_eq!(report.rank, Some(0));
     }
 
     #[test]

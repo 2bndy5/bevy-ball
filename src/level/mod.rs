@@ -173,6 +173,28 @@ impl Plugin for LevelPlugin {
     }
 }
 
+/// A level file's name for buttons: `03_ramp_up.map` → "Ramp Up". (Each level's real title
+/// is inside its map, and loading every map just to label the level select would be wasteful;
+/// the shipped file names match their titles.)
+pub fn display_name(file: &str) -> String {
+    let stem = file.strip_suffix(".map").unwrap_or(file);
+    // Drop a leading "03_" ordering prefix.
+    let stem = match stem.split_once('_') {
+        Some((number, rest)) if number.chars().all(|c| c.is_ascii_digit()) => rest,
+        _ => stem,
+    };
+    stem.split('_')
+        .filter(|word| !word.is_empty())
+        .map(|word| {
+            let mut chars = word.chars();
+            chars.next().map_or_else(String::new, |first| {
+                first.to_uppercase().chain(chars).collect()
+            })
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 fn load_level_sets(asset_server: Res<AssetServer>, mut sets: ResMut<LevelSets>) {
     for kind in MiniGameKind::ALL {
         sets.0.insert(kind, asset_server.load(set_path(kind)));
@@ -181,32 +203,66 @@ fn load_level_sets(asset_server: Res<AssetServer>, mut sets: ResMut<LevelSets>) 
 
 /// Asset loading is asynchronous: `load` returns a handle at once and the file arrives later.
 /// So while [`AppState::Loading`], check each frame whether the level sets have arrived.
+/// Once every level set has loaded, open the menu. If one fails, say so on screen instead of
+/// waiting forever on a blank window.
 fn start_when_level_sets_load(
     asset_server: Res<AssetServer>,
     sets: Res<LevelSets>,
     mut commands: Commands,
+    save: Res<crate::save::Save>,
     mut next_state: ResMut<NextState<AppState>>,
+    mut next_screen: ResMut<NextState<crate::state::MenuScreen>>,
+    mut reported: Local<bool>,
 ) {
-    if sets
+    let failed: Vec<String> = sets
+        .0
+        .iter()
+        .filter(|(_, handle)| asset_server.load_state(*handle).is_failed())
+        .map(|(kind, _)| set_path(*kind))
+        .collect();
+    if !failed.is_empty() {
+        if !*reported {
+            *reported = true;
+            commands.spawn((
+                Name::new("Loading error"),
+                DespawnOnExit(AppState::Loading),
+                Node {
+                    width: percent(100),
+                    height: percent(100),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+                children![crate::ui::label(
+                    format!("Couldn't load {}. See the log for why.", failed.join(", ")),
+                    28.0,
+                )],
+            ));
+        }
+        return;
+    }
+    if !sets
         .0
         .values()
         .all(|handle| asset_server.is_loaded_with_dependencies(handle))
     {
-        // Until there's a menu, start at the first original level (or, for development, the
-        // level numbered by `BEVY_BALL_DEV_LEVEL`, counting from 1).
-        #[cfg(not(target_family = "wasm"))]
-        let index = std::env::var("BEVY_BALL_DEV_LEVEL")
-            .ok()
-            .and_then(|n| n.parse::<usize>().ok())
-            .map_or(0, |n| n.saturating_sub(1));
-        #[cfg(target_family = "wasm")]
-        let index = 0;
+        return;
+    }
+    // For development, `BEVY_BALL_DEV_LEVEL=n` skips the menu and plays original level n
+    // (counting from 1).
+    #[cfg(not(target_family = "wasm"))]
+    if let Some(n) = std::env::var("BEVY_BALL_DEV_LEVEL")
+        .ok()
+        .and_then(|n| n.parse::<usize>().ok())
+    {
         commands.insert_resource(CurrentLevel {
             mini_game: MiniGameKind::Original,
-            index,
+            index: n.saturating_sub(1),
         });
         next_state.set(AppState::Playing);
+        return;
     }
+    crate::menu::open_menu(&save.0, &mut next_state, &mut next_screen);
 }
 
 fn spawn_current_level(
@@ -258,9 +314,14 @@ fn dress_coin(add: On<Add<Coin>>, assets: Option<Res<CoinAssets>>, mut commands:
 /// Once the level's colliders exist, record its lowest solid point.
 fn measure_level(
     ready: On<SceneCollidersReady>,
+    level_roots: Query<(), With<LevelRoot>>,
     colliders: Query<(&Collider, &GlobalTransform), Without<Sensor>>,
     mut commands: Commands,
 ) {
+    // Other scenes (a menu backdrop, say) may have colliders too; only levels set the bounds.
+    if !level_roots.contains(ready.scene_root_entity) {
+        return;
+    }
     let lowest = lowest_point(ready.collider_entities.iter().filter_map(|&entity| {
         let (collider, transform) = colliders.get(entity).ok()?;
         let (_, rotation, translation) = transform.to_scale_rotation_translation();
@@ -274,7 +335,39 @@ fn measure_level(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn display_name_prettifies_level_files() {
+        assert_eq!(display_name("03_ramp_up.map"), "Ramp Up");
+        assert_eq!(display_name("01_first_roll.map"), "First Roll");
+        assert_eq!(display_name("corner.map"), "Corner");
+    }
     use crate::minigames::MiniGameKind;
+
+    /// Measures a scene whose root is (or isn't) a level, with one 1 m box at y = 0.
+    fn measure(is_level: bool) -> Option<LevelBounds> {
+        let mut world = World::new();
+        world.add_observer(measure_level);
+        let root = world.spawn_empty().id();
+        if is_level {
+            world.entity_mut(root).insert(LevelRoot);
+        }
+        let floor = world
+            .spawn((Collider::cuboid(1.0, 1.0, 1.0), GlobalTransform::default()))
+            .id();
+        world.trigger(SceneCollidersReady {
+            scene_root_entity: root,
+            collider_entities: vec![floor],
+        });
+        world.flush();
+        world.get_resource::<LevelBounds>().copied()
+    }
+
+    #[test]
+    fn measure_level_ignores_non_level_scenes() {
+        assert_eq!(measure(true), Some(LevelBounds { min_y: -0.5 }));
+        assert_eq!(measure(false), None, "a non-level scene set LevelBounds");
+    }
 
     #[test]
     fn asset_paths() {

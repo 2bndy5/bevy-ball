@@ -1,0 +1,63 @@
+# Backlog: deferred minors
+
+Small issues found in reviews and set aside. At the start of each milestone's plan, check this
+list: fold in any item the milestone already touches. Strike items through as they're fixed,
+noting the commit, and add new ones from each milestone's final review.
+
+Format: `- [ ] **area**: problem — where — (found in)`.
+
+## Open
+
+- [ ] **comments**: `tilt.rs` module doc says "plain math with no ECS", but the file also holds
+  `TiltPlugin` and `apply_tilt_gravity` — `src/tilt.rs` — (M1–3 review)
+- [ ] **comments**: `ball.rs` says colliders arrive "a few frames after" the meshes; really the
+  scene loads asynchronously and a later system adds the colliders — `src/ball.rs`, above
+  `spawn_balls` — (M1–3 review)
+- [ ] **ci**: `release.yml` reads Cargo.lock with `open Cargo.lock | from toml`; use
+  `open --raw` like the `nurfile` for consistency — `.github/workflows/release.yml` — (M1–3
+  review)
+- [ ] **tests**: ordering-sensitive tests cover pure functions only (`RunState`, `fell_below`),
+  not the system chain; the input clamp test has no gamepad. Add an ECS test that writes a goal
+  contact on the frame the clock empties — `src/minigames/original/`, `src/input.rs` — (M1–3
+  review)
+- [ ] **focus**: after confirming or cancelling a profile delete, focus falls to an arbitrary
+  button (often another profile's Delete); give every screen and rebuild an explicit focus
+  target and keep `keep_focus` as a last resort — `src/menu/profiles.rs`, `src/ui.rs` — (M4 review)
+- [ ] **menu**: level select ignores Esc / gamepad East (spec: Back on every screen; it is the
+  hub, so confirm the intended target) — `src/menu/mod.rs` `menu_back` — (M4 review)
+- [ ] **menu**: Esc / East can't cancel a pending profile delete when no profile is active;
+  Back should cancel the prompt first — `src/menu/profiles.rs` — (M4 review)
+- [ ] **layout**: menu screens don't clip in short windows (Stats with a top ten open, Profiles
+  with many profiles): reuse the results panel's `min_height: 0` + `clip_y` — matters for
+  phones (M6) — `src/menu/mod.rs` `screen_root` — (M4 review)
+- [ ] **stars**: a level without star keys awards all three stars on any win (missing goals
+  read as 0); skip or warn when goals are missing — `src/minigames/original/mod.rs`
+  `record_win_once` — (M4 review)
+- [ ] **ui**: non-ASCII profile names show as boxes (built-in font is ASCII-only); filter the
+  name box to ASCII or bundle a font (which would also restore ★) — `src/menu/profiles.rs` —
+  (M4 review)
+- [ ] **dev**: `BEVY_BALL_DEV_SCREEN` re-applies on every menu entry and overrides the
+  no-profile rule; apply it once or fold it into `open_menu` — `src/lib.rs` — (M4 review)
+- [ ] **ux**: level select always focuses level 1 (could start on the last played/next level);
+  a win with no profile (dev switch) gives no "not saved" hint; the name box has no focus
+  highlight — `src/menu/level_select.rs`, `src/hud.rs`, `src/ui.rs` `show_focus` — (M4 review)
+- [ ] **input**: two synthetic arrow presses were dropped in the browser pass (right after
+  returning from a run; two presses in one burst); check with a real keyboard — `src/ui.rs`
+  `navigate` — (M4 task 8). Gamepad pass done by the owner via Steam (XInput): works.
+- [ ] **input**: camera turning reads the right stick raw (tilt has a deadzone, yaw doesn't), so
+  an off-centre stick turns the camera forever — seen with a PS5 pad over Bluetooth as a
+  DirectInput device; give yaw the same deadzone — `src/input.rs` (yaw_rate) — (M4 owner test)
+- [ ] **input**: a PS5 pad over Bluetooth (DirectInput, no Steam) has wrong button mappings via
+  gilrs' SDL mapping; XInput (Steam) is fine. Check for a newer gilrs/SDL mapping or document
+  Steam Input as the workaround — (M4 owner test)
+
+## Done
+
+- [x] **ui**: `·` (and the planned ★) rendered as boxes: Bevy's built-in font is ASCII-only, so UI
+  text now is too — fixed in 7689644 (found by M4 task 5 screenshots)
+- [x] **hud**: clock, coins and title clear between attempts — fixed in 4f09c4d (M4 task 4)
+- [x] **camera**: new cameras start at their computed pose — fixed in 4f09c4d (M4 task 4)
+- [x] **loading**: a level set that fails to load shows an on-screen message — fixed in 4f09c4d (M4 task 4)
+- [x] **levels**: shipped `fall_zone`s never fired (the fell-below check ended the run first);
+  raised to just under the floors — fixed in f412cb4 (M4 task 1)
+- [x] **levels**: `measure_level` now ignores non-level scenes — fixed in f412cb4 (M4 task 1)

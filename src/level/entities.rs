@@ -30,6 +30,12 @@ pub struct Worldspawn {
     pub time_limit: f32,
     /// Coins needed before the goal opens.
     pub coins_required: u32,
+    /// Star goal: collect at least this many coins (counting each coin's value).
+    pub star_coins: u32,
+    /// Star goal: finish with at least this many seconds left (the easier time star).
+    pub star_time: f32,
+    /// Star goal: finish with at least this many seconds left (the harder time star).
+    pub star_time_hard: f32,
 }
 
 impl Default for Worldspawn {
@@ -38,6 +44,20 @@ impl Default for Worldspawn {
             title: String::new(),
             time_limit: 60.0,
             coins_required: 0,
+            star_coins: 0,
+            star_time: 0.0,
+            star_time_hard: 0.0,
+        }
+    }
+}
+
+impl Worldspawn {
+    /// The level's three star goals.
+    pub fn star_goals(&self) -> crate::progress::StarGoals {
+        crate::progress::StarGoals {
+            coins: self.star_coins,
+            time: self.star_time,
+            time_hard: self.star_time_hard,
         }
     }
 }
@@ -75,3 +95,27 @@ impl Default for Coin {
 #[solid_class(hooks(SceneHooks::new().convex_collider().with(Sensor)))]
 #[derive(Debug, Clone, Default)]
 pub struct FallZone;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::progress::StarGoals;
+
+    #[test]
+    fn worldspawn_gives_its_star_goals() {
+        let level = Worldspawn {
+            star_coins: 4,
+            star_time: 20.0,
+            star_time_hard: 30.0,
+            ..default()
+        };
+        assert_eq!(
+            level.star_goals(),
+            StarGoals {
+                coins: 4,
+                time: 20.0,
+                time_hard: 30.0
+            }
+        );
+    }
+}

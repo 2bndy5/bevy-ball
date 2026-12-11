@@ -8,6 +8,9 @@ map [
         title: "Narrow Bridge"
         time_limit: 45
         coins_required: 2
+        star_coins: 3
+        star_time: 28
+        star_time_hard: 36
     } [
         # Start pad, walled on three sides.
         (box [0 -128 -16] [256 128 0] floor)
@@ -27,5 +30,5 @@ map [
     (entity coin { origin: "512 0 16" })
     (entity coin { origin: "640 0 16" })
     (entity goal {} [(box [928 -48 0] [992 48 48] goal)])
-    (entity fall_zone {} [(box [-2048 -2048 -576] [3072 2048 -512] trigger)])
+    (entity fall_zone {} [(box [-2048 -2048 -128] [3072 2048 -64] trigger)])
 ]

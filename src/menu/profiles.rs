@@ -1,0 +1,455 @@
+//! The profiles screen: pick, add or delete a profile.
+//!
+//! Layout, top to bottom: a title; the profile list (each row: the name, which selects it, and
+//! Delete); a name box with Add; Quick add (for gamepads, which can't type); a line for name
+//! errors; and the save notice, if loading the save had a problem.
+//!
+//! The list is rebuilt from [`Save`] whenever it (or a pending delete) changes, which is simpler
+//! than patching rows. The name box sits outside the list so a rebuild never loses typing.
+use bevy::{
+    input_focus::{InputFocus, tab_navigation::TabIndex},
+    prelude::*,
+    text::EditableText,
+    ui::auto_directional_navigation::AutoDirectionalNavigation,
+    ui_widgets::TextInput,
+};
+
+use super::{ShowScreen, screen_root};
+use crate::{
+    progress::MAX_NAME_LEN,
+    save::{Save, SaveNotice},
+    state::MenuScreen,
+    ui::{DefaultFocus, Focusable, button, coloured_label, label},
+};
+
+/// Everything a button on this screen can do. It's both the event the button triggers and a
+/// component on the button (so tests can find "the Delete button for profile 0").
+#[derive(Event, Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProfileAction {
+    /// Make profile `n` (index into `SaveData::profiles`) active and go to level select.
+    Select(usize),
+    /// Ask to delete profile `n`.
+    Delete(usize),
+    /// Answer the "delete?" question.
+    ConfirmDelete(bool),
+    /// Add the name typed in the [`NameBox`].
+    Add,
+    /// Add "Player N".
+    QuickAdd,
+}
+
+/// The profile waiting for a yes/no before it's deleted.
+#[derive(Resource, Default)]
+struct PendingDelete(Option<usize>);
+
+/// Where the profile rows go.
+#[derive(Component)]
+struct ProfileList;
+
+/// The text box for a new profile's name.
+#[derive(Component)]
+pub struct NameBox;
+
+/// The line that says why a name was refused.
+#[derive(Component)]
+pub struct ProfileError;
+
+const ERROR: Color = Color::srgb(1.0, 0.55, 0.45);
+
+pub(super) fn build(app: &mut App) {
+    app.init_resource::<PendingDelete>()
+        .add_observer(on_action)
+        .add_systems(OnEnter(MenuScreen::Profiles), spawn)
+        .add_systems(
+            OnExit(MenuScreen::Profiles),
+            |mut pending: ResMut<PendingDelete>| {
+                pending.0 = None;
+            },
+        )
+        .add_systems(
+            Update,
+            (
+                // Before `keep_focus`, so the focus set here isn't replaced first.
+                rebuild_list.before(crate::ui::keep_focus),
+                submit_on_enter,
+            )
+                .run_if(in_state(MenuScreen::Profiles)),
+        );
+}
+
+/// A button that is also tagged with its action.
+fn action_button(text: impl Into<String>, action: ProfileAction) -> impl Bundle {
+    (button(text, action), action)
+}
+
+fn spawn(mut commands: Commands, notice: Option<Res<SaveNotice>>) {
+    let notice = notice.map(|notice| notice.0.clone()).unwrap_or_default();
+    commands.spawn((
+        screen_root(MenuScreen::Profiles),
+        children![
+            label("Profiles", 48.0),
+            (
+                ProfileList,
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::Center,
+                    row_gap: px(8),
+                    ..default()
+                },
+            ),
+            (
+                Node {
+                    column_gap: px(12),
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+                children![
+                    (
+                        NameBox,
+                        Focusable,
+                        // Lets a click focus it (see `ui::button`).
+                        TabIndex(0),
+                        AutoDirectionalNavigation::default(),
+                        TextInput,
+                        EditableText {
+                            max_characters: Some(MAX_NAME_LEN),
+                            ..default()
+                        },
+                        TextFont::from_font_size(26.0),
+                        Node {
+                            width: px(280),
+                            padding: UiRect::axes(px(12), px(10)),
+                            border: px(2).all(),
+                            border_radius: BorderRadius::all(px(8)),
+                            ..default()
+                        },
+                        BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.4)),
+                        BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.3)),
+                    ),
+                    action_button("Add", ProfileAction::Add),
+                ],
+            ),
+            action_button("Quick add", ProfileAction::QuickAdd),
+            (ProfileError, coloured_label("", 22.0, ERROR)),
+            (
+                coloured_label(notice, 20.0, ERROR),
+                TextLayout::justify(Justify::Center),
+                Node {
+                    max_width: px(900),
+                    ..default()
+                },
+            ),
+        ],
+    ));
+}
+
+/// Refills the profile list when the profiles or the pending delete change.
+fn rebuild_list(
+    save: Res<Save>,
+    pending: Res<PendingDelete>,
+    lists: Query<(Entity, Ref<ProfileList>)>,
+    mut focus: ResMut<InputFocus>,
+    mut commands: Commands,
+) {
+    let Ok((list, marker)) = lists.single() else {
+        return;
+    };
+    if !(marker.is_added() || save.is_changed() || pending.is_changed()) {
+        return;
+    }
+    let opening = marker.is_added();
+    let wanted = save
+        .0
+        .active_profile
+        .as_ref()
+        .and_then(|active| save.0.profiles.iter().position(|name| name == active))
+        .unwrap_or(0);
+    commands.entity(list).despawn_related::<Children>();
+    commands.entity(list).with_children(|list| {
+        if save.0.profiles.is_empty() {
+            list.spawn(label("No profiles yet: add one below.", 24.0));
+        }
+        for (i, name) in save.0.profiles.iter().enumerate() {
+            let mut row = list.spawn(Node {
+                column_gap: px(12),
+                align_items: AlignItems::Center,
+                ..default()
+            });
+            if pending.0 == Some(i) {
+                row.with_children(|row| {
+                    row.spawn(label(
+                        format!("Delete {name} and all {name}'s stars?"),
+                        24.0,
+                    ));
+                    row.spawn(action_button("Yes", ProfileAction::ConfirmDelete(true)));
+                    // "No" gets focus, so a stray Enter doesn't delete anything.
+                    row.spawn((
+                        action_button("No", ProfileAction::ConfirmDelete(false)),
+                        DefaultFocus,
+                    ));
+                });
+                continue;
+            }
+            let active = save.0.active_profile.as_deref() == Some(name.as_str());
+            let stars = save.0.profile_star_total(name);
+            let text = format!("{}{name}  ({stars}*)", if active { "> " } else { "" });
+            row.with_children(|row| {
+                let select = row
+                    .spawn(action_button(text, ProfileAction::Select(i)))
+                    .id();
+                // When the screen opens, start on the active profile (else the first).
+                if opening && i == wanted {
+                    focus.set(select, bevy::input_focus::FocusCause::Navigated);
+                }
+                row.spawn(action_button("Delete", ProfileAction::Delete(i)));
+            });
+        }
+    });
+}
+
+/// Enter in the name box adds the profile (the box itself ignores Enter).
+fn submit_on_enter(
+    keys: Option<Res<ButtonInput<KeyCode>>>,
+    focus: Res<InputFocus>,
+    name_boxes: Query<(), With<NameBox>>,
+    mut commands: Commands,
+) {
+    if keys.is_some_and(|keys| keys.just_pressed(KeyCode::Enter))
+        && focus
+            .get()
+            .is_some_and(|entity| name_boxes.contains(entity))
+    {
+        commands.trigger(ProfileAction::Add);
+    }
+}
+
+fn on_action(
+    action: On<ProfileAction>,
+    mut save: ResMut<Save>,
+    mut pending: ResMut<PendingDelete>,
+    mut name_boxes: Query<&mut EditableText, With<NameBox>>,
+    mut errors: Query<&mut Text, With<ProfileError>>,
+    mut commands: Commands,
+) {
+    let mut show_error = |message: String| {
+        for mut text in &mut errors {
+            text.0.clone_from(&message);
+        }
+    };
+    match *action.event() {
+        ProfileAction::Select(i) => {
+            if let Some(name) = save.0.profiles.get(i).cloned() {
+                save.0.active_profile = Some(name);
+                commands.trigger(ShowScreen(MenuScreen::LevelSelect));
+            }
+        }
+        ProfileAction::Delete(i) => pending.0 = Some(i),
+        ProfileAction::ConfirmDelete(yes) => {
+            if let Some(name) = pending
+                .0
+                .take()
+                .and_then(|i| save.0.profiles.get(i).cloned())
+                && yes
+            {
+                save.0.delete_profile(&name);
+            }
+        }
+        ProfileAction::Add => {
+            let Ok(mut name_box) = name_boxes.single_mut() else {
+                return;
+            };
+            let typed = name_box.value().to_string();
+            match save.0.add_profile(&typed) {
+                Ok(_) => {
+                    name_box.clear();
+                    show_error(String::new());
+                    commands.trigger(ShowScreen(MenuScreen::LevelSelect));
+                }
+                Err(error) => show_error(error.to_string()),
+            }
+        }
+        ProfileAction::QuickAdd => {
+            save.0.quick_add_profile();
+            commands.trigger(ShowScreen(MenuScreen::LevelSelect));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::{text::EditableText, ui_widgets::Activate};
+
+    use super::*;
+    use crate::{progress::NameError, save::Save, state::MenuScreen};
+
+    /// The menu on the profiles screen, with the given profiles (none active).
+    fn profiles_app(names: &[&str]) -> App {
+        let mut app = super::super::tests::app(None);
+        {
+            let mut save = app.world_mut().resource_mut::<Save>();
+            for name in names {
+                save.0.add_profile(name).unwrap();
+            }
+            save.0.active_profile = None;
+        }
+        reopen(&mut app);
+        app
+    }
+
+    /// Leave and re-enter the profiles screen, as if arriving with the current save.
+    fn reopen(app: &mut App) {
+        for screen in [MenuScreen::LevelSelect, MenuScreen::Profiles] {
+            app.world_mut()
+                .resource_mut::<NextState<MenuScreen>>()
+                .set(screen);
+            app.update();
+        }
+        app.update();
+    }
+
+    fn press(app: &mut App, action: ProfileAction) {
+        let entity = app
+            .world_mut()
+            .query::<(Entity, &ProfileAction)>()
+            .iter(app.world())
+            .find(|(_, a)| **a == action)
+            .map(|(entity, _)| entity)
+            .unwrap_or_else(|| panic!("no {action:?} button"));
+        app.world_mut().trigger(Activate { entity });
+        app.update();
+        app.update();
+    }
+
+    fn screen(app: &App) -> MenuScreen {
+        *app.world().resource::<State<MenuScreen>>().get()
+    }
+
+    fn profiles(app: &App) -> Vec<String> {
+        app.world().resource::<Save>().0.profiles.clone()
+    }
+
+    #[test]
+    fn quick_add_creates_and_selects_a_profile() {
+        let mut app = profiles_app(&[]);
+        assert_eq!(screen(&app), MenuScreen::Profiles);
+        press(&mut app, ProfileAction::QuickAdd);
+        let save = &app.world().resource::<Save>().0;
+        assert_eq!(save.profiles, vec!["Player 1".to_string()]);
+        assert_eq!(save.active_profile.as_deref(), Some("Player 1"));
+        assert_eq!(screen(&app), MenuScreen::LevelSelect);
+    }
+
+    #[test]
+    fn selecting_a_profile_makes_it_active() {
+        let mut app = profiles_app(&["Ana", "Bo"]);
+        press(&mut app, ProfileAction::Select(1));
+        let save = &app.world().resource::<Save>().0;
+        assert_eq!(save.active_profile.as_deref(), Some("Bo"));
+        assert_eq!(screen(&app), MenuScreen::LevelSelect);
+    }
+
+    fn focused_action(app: &App) -> Option<ProfileAction> {
+        let focused = app
+            .world()
+            .resource::<bevy::input_focus::InputFocus>()
+            .get()?;
+        app.world().get::<ProfileAction>(focused).copied()
+    }
+
+    #[test]
+    fn screen_opens_on_the_active_or_first_profile() {
+        let app = profiles_app(&["Ana", "Bo"]);
+        assert_eq!(focused_action(&app), Some(ProfileAction::Select(0)));
+
+        let mut app = profiles_app(&["Ana", "Bo"]);
+        app.world_mut().resource_mut::<Save>().0.active_profile = Some("Bo".into());
+        reopen(&mut app);
+        assert_eq!(focused_action(&app), Some(ProfileAction::Select(1)));
+    }
+
+    #[test]
+    fn delete_needs_confirmation() {
+        let mut app = profiles_app(&["Ana", "Bo"]);
+        press(&mut app, ProfileAction::Delete(0));
+        assert_eq!(profiles(&app), ["Ana", "Bo"]);
+        press(&mut app, ProfileAction::ConfirmDelete(false));
+        assert_eq!(profiles(&app), ["Ana", "Bo"]);
+
+        press(&mut app, ProfileAction::Delete(0));
+        press(&mut app, ProfileAction::ConfirmDelete(true));
+        assert_eq!(profiles(&app), ["Bo"]);
+        assert_eq!(screen(&app), MenuScreen::Profiles);
+
+        // Focus landed on something that still exists.
+        let focused = app
+            .world()
+            .resource::<bevy::input_focus::InputFocus>()
+            .get()
+            .expect("something is focused");
+        assert!(app.world().get_entity(focused).is_ok());
+    }
+
+    #[test]
+    fn clicking_the_name_box_focuses_it() {
+        use bevy::input_focus::{AcquireFocus, InputFocus, pointer_focus::PointerFocusPlugin};
+        use bevy::window::PrimaryWindow;
+
+        let mut app = profiles_app(&["Ana"]);
+        // What a click does in the real app: ask for focus on the clicked entity.
+        app.add_plugins(PointerFocusPlugin);
+        let window = app
+            .world_mut()
+            .spawn((Window::default(), PrimaryWindow))
+            .id();
+        let name_box = app
+            .world_mut()
+            .query_filtered::<Entity, With<NameBox>>()
+            .single(app.world())
+            .unwrap();
+        app.world_mut().trigger(AcquireFocus {
+            focused_entity: name_box,
+            window,
+        });
+        app.update();
+        assert_eq!(app.world().resource::<InputFocus>().get(), Some(name_box));
+    }
+
+    #[test]
+    fn invalid_name_shows_reason() {
+        let mut app = profiles_app(&[]);
+        let name_box = app
+            .world_mut()
+            .query_filtered::<Entity, With<NameBox>>()
+            .single(app.world())
+            .unwrap();
+        app.world_mut()
+            .entity_mut(name_box)
+            .insert(EditableText::new("   "));
+        press(&mut app, ProfileAction::Add);
+        assert!(profiles(&app).is_empty());
+        let error = app
+            .world_mut()
+            .query_filtered::<&Text, With<ProfileError>>()
+            .single(app.world())
+            .unwrap();
+        assert_eq!(error.0, NameError::Empty.to_string());
+    }
+
+    #[test]
+    fn typed_name_is_added_and_selected() {
+        let mut app = profiles_app(&[]);
+        let name_box = app
+            .world_mut()
+            .query_filtered::<Entity, With<NameBox>>()
+            .single(app.world())
+            .unwrap();
+        app.world_mut()
+            .entity_mut(name_box)
+            .insert(EditableText::new(" Sam "));
+        press(&mut app, ProfileAction::Add);
+        let save = &app.world().resource::<Save>().0;
+        assert_eq!(save.profiles, ["Sam"]);
+        assert_eq!(save.active_profile.as_deref(), Some("Sam"));
+        assert_eq!(screen(&app), MenuScreen::LevelSelect);
+    }
+}
