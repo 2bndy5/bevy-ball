@@ -81,6 +81,17 @@ pub struct LastWin {
 #[derive(Component)]
 struct GoalBeacon;
 
+/// How a goal's brush mesh looks open (`solid`, its material from the map) and locked (`ghost`,
+/// a see-through copy). See [`dress_goals`].
+#[derive(Component)]
+struct GoalLook {
+    solid: Handle<StandardMaterial>,
+    ghost: Handle<StandardMaterial>,
+}
+
+/// How see-through a locked goal is (0 is invisible, 1 solid).
+const GHOST_ALPHA: f32 = 0.35;
+
 pub struct OriginalPlugin;
 
 impl Plugin for OriginalPlugin {
@@ -105,7 +116,11 @@ impl Plugin for OriginalPlugin {
             )
             .add_systems(
                 Update,
-                show_goal_lock.run_if(resource_exists_and_changed::<Run>),
+                (
+                    dress_goals,
+                    show_goal_lock.run_if(resource_exists_and_changed::<Run>),
+                )
+                    .chain(),
             )
             .add_systems(
                 Update,
@@ -269,9 +284,59 @@ fn finish_when_over(run: Option<Res<Run>>, mut next_phase: ResMut<NextState<Orig
     }
 }
 
-/// Colours goal beacons by whether the goal is open.
-fn show_goal_lock(run: Res<Run>, mut beacons: Query<&mut PointLight, With<GoalBeacon>>) {
-    let color = if run.0.goal_unlocked() {
+/// Gives each goal mesh a [`GoalLook`] as it appears, and shows the look that fits the run.
+///
+/// **Alpha modes.** A [`StandardMaterial`]'s `alpha_mode` says how its transparency is drawn.
+/// `Opaque` (the default) ignores alpha: every pixel hides what's behind it, so opaque meshes
+/// can be drawn in any order and the depth buffer sorts out what's in front. `Blend` mixes each
+/// pixel with what is already on screen behind it, so whatever is behind must be drawn first:
+/// Bevy draws all opaque meshes, then blended ones sorted back to front.
+///
+/// The ghost is a *copy* of the goal's material. The map's materials are shared by every brush
+/// with the same texture, so changing the original would turn those see-through too.
+fn dress_goals(
+    mut commands: Commands,
+    goals: Query<&Children, With<Goal>>,
+    meshes: Query<&MeshMaterial3d<StandardMaterial>, Without<GoalLook>>,
+    materials: Option<ResMut<Assets<StandardMaterial>>>,
+    run: Option<Res<Run>>,
+) {
+    let Some(mut materials) = materials else {
+        return;
+    };
+    let locked = run.is_some_and(|run| !run.0.goal_unlocked());
+    for child in goals.iter().flatten() {
+        let Ok(MeshMaterial3d(solid)) = meshes.get(*child) else {
+            continue;
+        };
+        let Some(mut ghost) = materials.get(solid).cloned() else {
+            continue;
+        };
+        ghost.alpha_mode = AlphaMode::Blend;
+        ghost.base_color.set_alpha(GHOST_ALPHA);
+        let ghost = materials.add(ghost);
+        let shown = if locked { &ghost } else { solid };
+        commands.entity(*child).insert((
+            MeshMaterial3d(shown.clone()),
+            GoalLook {
+                solid: solid.clone(),
+                ghost,
+            },
+        ));
+    }
+}
+
+/// Shows whether the goal is open: beacons red or green, the goal see-through or solid.
+fn show_goal_lock(
+    run: Res<Run>,
+    mut beacons: Query<&mut PointLight, With<GoalBeacon>>,
+    mut looks: Query<(&GoalLook, &mut MeshMaterial3d<StandardMaterial>)>,
+) {
+    let open = run.0.goal_unlocked();
+    for (look, mut material) in &mut looks {
+        material.0 = if open { &look.solid } else { &look.ghost }.clone();
+    }
+    let color = if open {
         Color::srgb(0.2, 1.0, 0.4)
     } else {
         Color::srgb(1.0, 0.25, 0.2)
@@ -776,5 +841,59 @@ mod tests {
             app.world().resource::<Run>().0.outcome(),
             Some(&Outcome::Failed(FailReason::Fell))
         );
+    }
+
+    #[test]
+    fn locked_goal_is_a_ghost() {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            AssetPlugin::default(),
+            StatesPlugin,
+            StatePlugin,
+            OriginalPlugin,
+        ))
+        .init_asset::<StandardMaterial>()
+        .add_message::<CollisionStart>();
+        app.world_mut()
+            .resource_mut::<NextState<AppState>>()
+            .set(AppState::Playing);
+        app.update();
+        app.insert_resource(Run(RunState::new(60.0, 1)));
+        let solid = app
+            .world_mut()
+            .resource_mut::<Assets<StandardMaterial>>()
+            .add(StandardMaterial::from_color(Color::srgb(0.2, 0.6, 0.3)));
+        // As bevy_trenchbroom builds it: the brush's mesh is a child of the goal entity.
+        let mesh = app
+            .world_mut()
+            .spawn(Goal)
+            .with_child(MeshMaterial3d(solid.clone()))
+            .id();
+        let mesh = app.world().get::<Children>(mesh).unwrap()[0];
+        app.update();
+        app.update();
+
+        let material = |app: &App| {
+            app.world()
+                .get::<MeshMaterial3d<StandardMaterial>>(mesh)
+                .unwrap()
+                .0
+                .clone()
+        };
+        let ghost = material(&app);
+        assert_ne!(ghost, solid, "a locked goal should be see-through");
+        let materials = app.world().resource::<Assets<StandardMaterial>>();
+        let ghost = materials.get(&ghost).unwrap();
+        assert_eq!(ghost.alpha_mode, AlphaMode::Blend);
+        assert!(ghost.base_color.alpha() <= 0.5);
+        // The shared material (other brushes may use the same texture) is untouched.
+        let original = materials.get(&solid).unwrap();
+        assert_eq!(original.alpha_mode, AlphaMode::Opaque);
+        assert_eq!(original.base_color.alpha(), 1.0);
+
+        app.world_mut().resource_mut::<Run>().0.collect(1);
+        app.update();
+        assert_eq!(material(&app), solid, "an open goal is solid");
     }
 }
