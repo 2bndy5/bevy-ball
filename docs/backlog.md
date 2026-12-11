@@ -45,6 +45,14 @@ Format: `- [ ] **area**: problem — where — (found in)`.
   each tilt axis, sensitivity (`sensor_full_tilt`), camera follow (`CameraFollow`), that
   starting a level goes fullscreen and locks landscape (unverified: the dev browser never
   settled the request), and that the screen stays on — (M5 task 6)
+- [ ] **phone**: wake lock: a request still pending when the menu opens can leave the screen
+  held on in the menu until the next run; visibility changes outside a run cause one spare
+  request — `src/input/sensors_web.rs` — (M5 review)
+- [ ] **phone**: Retry / Next don't re-request fullscreen and the landscape lock after the player
+  leaves fullscreen (only Play from level select does) — `src/input/sensors_web.rs` — (M5 review)
+- [ ] **phone**: no smoothing of sensor readings; and Firefox Android may not count the tap Bevy
+  handles a frame later as a gesture for fullscreen — decide after the owner's phone check —
+  (M5 review)
 - [ ] **layout**: list rows clipped off a short screen (profiles past the 7th on a phone) can
   still get keyboard/gamepad focus while invisible; scroll the focused row into view —
   `src/menu/profiles.rs` — (M5 task 5)
