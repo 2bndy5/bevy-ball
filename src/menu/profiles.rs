@@ -94,6 +94,11 @@ fn spawn(mut commands: Commands, notice: Option<Res<SaveNotice>>) {
                     flex_direction: FlexDirection::Column,
                     align_items: AlignItems::Center,
                     row_gap: px(8),
+                    // With many profiles on a short screen, the list gives up space (cut off
+                    // at the bottom) so the buttons below stay on screen. A flex item won't
+                    // shrink below its content unless its `min_height` is 0.
+                    min_height: px(0),
+                    overflow: Overflow::clip_y(),
                     ..default()
                 },
             ),

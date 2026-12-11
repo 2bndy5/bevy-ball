@@ -129,6 +129,9 @@ pub fn screen_root(screen: MenuScreen) -> impl Bundle {
         Node {
             width: percent(100),
             height: percent(100),
+            // Without this the screen grows past the window to fit tall content, instead of
+            // letting its lists shrink (see the profiles list).
+            min_height: px(0),
             flex_direction: FlexDirection::Column,
             justify_content: JustifyContent::Center,
             align_items: AlignItems::Center,

@@ -114,6 +114,10 @@ fn spawn(mut commands: Commands, save: Res<Save>, mut view: ResMut<StatsView>) {
                     flex_direction: FlexDirection::Column,
                     align_items: AlignItems::Center,
                     row_gap: px(6),
+                    // On a short screen the table is cut off at the bottom so Back stays on
+                    // screen (see the profiles list).
+                    min_height: px(0),
+                    overflow: Overflow::clip_y(),
                     ..default()
                 },
             ),

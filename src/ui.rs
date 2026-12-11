@@ -129,8 +129,38 @@ impl Plugin for UiPlugin {
         }
         app.add_plugins(DirectionalNavigationPlugin).add_systems(
             Update,
-            (keep_focus, navigate, activate_with_gamepad, show_focus).chain(),
+            (
+                (keep_focus, navigate, activate_with_gamepad, show_focus).chain(),
+                fit_ui_to_window,
+            ),
         );
+    }
+}
+
+/// The screens are laid out for a 1280×720 window. On anything smaller (a short desktop
+/// window, a phone held sideways) everything shrinks by this much so it still fits.
+///
+/// Never below half size: smaller text stops being readable, so lists clip instead.
+pub fn ui_scale_for(width: f32, height: f32) -> f32 {
+    (height / 720.0).min(width / 1280.0).clamp(0.5, 1.0)
+}
+
+/// Sets Bevy's [`UiScale`] (a multiplier on every `px` size in the UI) from the window size.
+fn fit_ui_to_window(
+    windows: Query<&Window, (With<bevy::window::PrimaryWindow>, Changed<Window>)>,
+    scale: Option<ResMut<UiScale>>,
+) {
+    // Headless tests have no UI rendering plugin, hence no `UiScale` either.
+    let Some(mut scale) = scale else {
+        return;
+    };
+    // `Changed`: only when the window was resized (or changed some other way), not every
+    // frame.
+    for window in &windows {
+        let fit = ui_scale_for(window.width(), window.height());
+        if scale.0 != fit {
+            scale.0 = fit;
+        }
     }
 }
 
@@ -289,6 +319,16 @@ mod tests {
             first
         };
         assert_eq!(world.resource::<InputFocus>().get(), Some(other));
+    }
+
+    #[test]
+    fn ui_scale_fits_the_window() {
+        assert_eq!(ui_scale_for(1280.0, 720.0), 1.0);
+        assert_eq!(ui_scale_for(1920.0, 1080.0), 1.0);
+        assert!((ui_scale_for(1280.0, 400.0) - 400.0 / 720.0).abs() < 1e-6);
+        assert_eq!(ui_scale_for(800.0, 360.0), 0.5);
+        // Smaller than that still gets half size: below it, text stops being readable.
+        assert_eq!(ui_scale_for(640.0, 300.0), 0.5);
     }
 
     #[test]
