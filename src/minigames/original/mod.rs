@@ -13,10 +13,12 @@ use bevy_trenchbroom::physics::SceneCollidersReady;
 
 use crate::{
     ball::Ball,
+    camera::PlayerCamera,
     level::{
         Coin, CurrentLevel, FallZone, Goal, LevelBounds, LevelRoot, LevelSet, LevelSets,
         Worldspawn, despawn_level, spawn_level,
     },
+    menu::BackToMenu,
     state::MiniGame,
 };
 
@@ -90,8 +92,12 @@ impl Plugin for OriginalPlugin {
             )
             .add_systems(
                 Update,
-                results_input.run_if(in_state(OriginalPhase::Results)),
-            );
+                (
+                    abandon_input.run_if(in_state(OriginalPhase::Running)),
+                    results_input.run_if(in_state(OriginalPhase::Results)),
+                ),
+            )
+            .add_systems(OnExit(MiniGame::Original), leave_original);
     }
 }
 
@@ -230,28 +236,60 @@ fn show_goal_lock(run: Res<Run>, mut beacons: Query<&mut PointLight, With<GoalBe
     }
 }
 
-/// On the results screen: Enter / gamepad South moves on (or retries after a fail), R / gamepad
-/// East retries.
+/// Esc, or gamepad Start/Select: the player wants out.
+fn wants_menu(keys: &Option<Res<ButtonInput<KeyCode>>>, gamepads: &Query<&Gamepad>) -> bool {
+    keys.as_ref()
+        .is_some_and(|keys| keys.just_pressed(KeyCode::Escape))
+        || gamepads.iter().any(|pad| {
+            pad.just_pressed(GamepadButton::Start) || pad.just_pressed(GamepadButton::Select)
+        })
+}
+
+/// During a run: Esc / Start / Select abandons it (nothing is recorded) and opens the menu.
+fn abandon_input(
+    keys: Option<Res<ButtonInput<KeyCode>>>,
+    gamepads: Query<&Gamepad>,
+    mut commands: Commands,
+) {
+    if wants_menu(&keys, &gamepads) {
+        commands.trigger(BackToMenu);
+    }
+}
+
+/// On the results screen: R / gamepad East retries, Esc / Start / Select opens the menu.
+/// (Enter / gamepad South press the focused button, which starts on Next or Retry; see
+/// [`crate::ui`].)
 fn results_input(
     keys: Option<Res<ButtonInput<KeyCode>>>,
     gamepads: Query<&Gamepad>,
-    run: Option<Res<Run>>,
     mut commands: Commands,
 ) {
-    let pressed = |key: KeyCode, button: GamepadButton| {
-        keys.as_ref().is_some_and(|keys| keys.just_pressed(key))
-            || gamepads.iter().any(|pad| pad.just_pressed(button))
-    };
-    let won = run.is_some_and(|run| matches!(run.0.outcome(), Some(Outcome::Won { .. })));
-    if pressed(KeyCode::KeyR, GamepadButton::East) {
+    if wants_menu(&keys, &gamepads) {
+        commands.trigger(BackToMenu);
+    } else if keys
+        .as_ref()
+        .is_some_and(|keys| keys.just_pressed(KeyCode::KeyR))
+        || gamepads
+            .iter()
+            .any(|pad| pad.just_pressed(GamepadButton::East))
+    {
         commands.trigger(RetryLevel);
-    } else if pressed(KeyCode::Enter, GamepadButton::South) {
-        if won {
-            commands.trigger(NextLevel);
-        } else {
-            commands.trigger(RetryLevel);
-        }
     }
+}
+
+/// Leaving "original" (back to the menu): remove the level, balls, cameras and the attempt.
+fn leave_original(
+    mut commands: Commands,
+    roots: Query<Entity, With<LevelRoot>>,
+    balls: Query<Entity, With<Ball>>,
+    cameras: Query<Entity, With<PlayerCamera>>,
+) {
+    despawn_level(&mut commands, &roots);
+    for entity in balls.iter().chain(&cameras) {
+        commands.entity(entity).despawn();
+    }
+    commands.remove_resource::<Run>();
+    commands.remove_resource::<LevelTitle>();
 }
 
 /// Everything needed to swap the level being played.
@@ -271,6 +309,7 @@ fn restart(
         commands.entity(ball).despawn();
     }
     commands.remove_resource::<Run>();
+    commands.remove_resource::<LevelTitle>();
     spawn_level(commands, asset_server, sets, set_assets, current);
     next_phase.set(OriginalPhase::Running);
 }
@@ -315,8 +354,13 @@ fn next_level(
         .0
         .get(&current.mini_game)
         .and_then(|handle| set_assets.get(handle))
-        .map_or(1, |set| set.levels.len().max(1));
-    current.index = (current.index + 1) % count;
+        .map_or(1, |set| set.levels.len());
+    if current.index + 1 >= count {
+        // That was the last level: back to level select.
+        commands.trigger(BackToMenu);
+        return;
+    }
+    current.index += 1;
     restart(
         &mut commands,
         &asset_server,
@@ -364,6 +408,67 @@ mod tests {
             body1: Some(other),
             body2: Some(ball),
         });
+    }
+
+    /// "original" with a two-level set loaded, playing level `index`.
+    fn app_with_set(index: usize) -> App {
+        use crate::{
+            level::{CurrentLevel, LevelSet, LevelSets},
+            minigames::MiniGameKind,
+        };
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            StatesPlugin,
+            AssetPlugin::default(),
+            // Spawning a level loads its scene asset.
+            bevy::world_serialization::WorldSerializationPlugin,
+            crate::GamePlugin,
+        ))
+        .init_asset::<LevelSet>()
+        .add_message::<CollisionStart>();
+        let set = app
+            .world_mut()
+            .resource_mut::<Assets<LevelSet>>()
+            .add(LevelSet {
+                levels: vec!["a.map".into(), "b.map".into()],
+            });
+        let mut sets = LevelSets::default();
+        sets.0.insert(MiniGameKind::Original, set);
+        app.insert_resource(sets);
+        app.insert_resource(CurrentLevel {
+            mini_game: MiniGameKind::Original,
+            index,
+        });
+        app.world_mut()
+            .resource_mut::<NextState<AppState>>()
+            .set(AppState::Playing);
+        app.update();
+        app
+    }
+
+    #[test]
+    fn next_on_the_last_level_returns_to_level_select() {
+        let mut app = app_with_set(1);
+        app.world_mut().trigger(NextLevel);
+        app.update();
+        app.update();
+        assert_eq!(
+            *app.world().resource::<State<AppState>>().get(),
+            AppState::Menu
+        );
+
+        let mut app = app_with_set(0);
+        app.world_mut().trigger(NextLevel);
+        app.update();
+        assert_eq!(
+            *app.world().resource::<State<AppState>>().get(),
+            AppState::Playing
+        );
+        assert_eq!(
+            app.world().resource::<crate::level::CurrentLevel>().index,
+            1
+        );
     }
 
     #[test]

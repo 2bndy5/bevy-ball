@@ -181,32 +181,64 @@ fn load_level_sets(asset_server: Res<AssetServer>, mut sets: ResMut<LevelSets>) 
 
 /// Asset loading is asynchronous: `load` returns a handle at once and the file arrives later.
 /// So while [`AppState::Loading`], check each frame whether the level sets have arrived.
+/// Once every level set has loaded, open the menu. If one fails, say so on screen instead of
+/// waiting forever on a blank window.
 fn start_when_level_sets_load(
     asset_server: Res<AssetServer>,
     sets: Res<LevelSets>,
     mut commands: Commands,
     mut next_state: ResMut<NextState<AppState>>,
+    mut reported: Local<bool>,
 ) {
-    if sets
+    let failed: Vec<String> = sets
+        .0
+        .iter()
+        .filter(|(_, handle)| asset_server.load_state(*handle).is_failed())
+        .map(|(kind, _)| set_path(*kind))
+        .collect();
+    if !failed.is_empty() {
+        if !*reported {
+            *reported = true;
+            commands.spawn((
+                Name::new("Loading error"),
+                DespawnOnExit(AppState::Loading),
+                Node {
+                    width: percent(100),
+                    height: percent(100),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+                children![crate::ui::label(
+                    format!("Couldn't load {}. See the log for why.", failed.join(", ")),
+                    28.0,
+                )],
+            ));
+        }
+        return;
+    }
+    if !sets
         .0
         .values()
         .all(|handle| asset_server.is_loaded_with_dependencies(handle))
     {
-        // Until there's a menu, start at the first original level (or, for development, the
-        // level numbered by `BEVY_BALL_DEV_LEVEL`, counting from 1).
-        #[cfg(not(target_family = "wasm"))]
-        let index = std::env::var("BEVY_BALL_DEV_LEVEL")
-            .ok()
-            .and_then(|n| n.parse::<usize>().ok())
-            .map_or(0, |n| n.saturating_sub(1));
-        #[cfg(target_family = "wasm")]
-        let index = 0;
+        return;
+    }
+    // For development, `BEVY_BALL_DEV_LEVEL=n` skips the menu and plays original level n
+    // (counting from 1).
+    #[cfg(not(target_family = "wasm"))]
+    if let Some(n) = std::env::var("BEVY_BALL_DEV_LEVEL")
+        .ok()
+        .and_then(|n| n.parse::<usize>().ok())
+    {
         commands.insert_resource(CurrentLevel {
             mini_game: MiniGameKind::Original,
-            index,
+            index: n.saturating_sub(1),
         });
         next_state.set(AppState::Playing);
+        return;
     }
+    next_state.set(AppState::Menu);
 }
 
 fn spawn_current_level(

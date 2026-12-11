@@ -58,17 +58,20 @@ fn follow_new_ball(
         camera.shown_tilt = Vec2::ZERO;
         return;
     }
+    let camera = PlayerCamera {
+        player: spawned.player,
+        yaw: spawned.yaw,
+        distance: 4.0,
+        height: 2.2,
+        focus,
+        shown_tilt: Vec2::ZERO,
+    };
     commands.spawn((
         Name::new("Player camera"),
         Camera3d::default(),
-        PlayerCamera {
-            player: spawned.player,
-            yaw: spawned.yaw,
-            distance: 4.0,
-            height: 2.2,
-            focus,
-            shown_tilt: Vec2::ZERO,
-        },
+        // Start where `chase` would put it, not at the origin for the first frame.
+        camera_pose(&camera, Quat::IDENTITY),
+        camera,
     ));
 }
 
@@ -134,6 +137,31 @@ mod tests {
             focus: Vec3::ZERO,
             shown_tilt: Vec2::ZERO,
         }
+    }
+
+    #[test]
+    fn new_camera_starts_at_its_pose() {
+        let mut world = World::new();
+        world.add_observer(follow_new_ball);
+        let player = world.spawn_empty().id();
+        let ball = world
+            .spawn((
+                crate::ball::Ball { player },
+                Transform::from_xyz(1.0, 2.0, 3.0),
+            ))
+            .id();
+        world.trigger(BallSpawned {
+            ball,
+            player,
+            yaw: 0.5,
+        });
+        world.flush();
+        let (cam, transform) = world
+            .query::<(&PlayerCamera, &Transform)>()
+            .single(&world)
+            .unwrap();
+        assert_eq!(*transform, camera_pose(cam, Quat::IDENTITY));
+        assert_ne!(*transform, Transform::default());
     }
 
     #[test]

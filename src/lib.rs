@@ -13,11 +13,13 @@ pub mod camera;
 pub mod hud;
 pub mod input;
 pub mod level;
+pub mod menu;
 pub mod minigames;
 pub mod progress;
 pub mod save;
 pub mod state;
 pub mod tilt;
+pub mod ui;
 
 use avian3d::prelude::*;
 use ball::BallPlugin;
@@ -34,14 +36,24 @@ pub const WRITE_TRENCHBROOM_CONFIG_FLAG: &str = "--write-trenchbroom-config";
 
 /// Opens the game window and runs the game until it is closed.
 pub fn run() {
+    let mut window = Window {
+        title: "bevy-ball".into(),
+        // On the web, size the canvas to its parent element (see wasm/index.html).
+        fit_canvas_to_parent: true,
+        ..default()
+    };
+    // For development: `BEVY_BALL_WINDOW=1280x400` sets the window size (e.g. to check how
+    // the results screen copes with a short window).
+    #[cfg(not(target_family = "wasm"))]
+    if let Some((width, height)) = std::env::var("BEVY_BALL_WINDOW")
+        .ok()
+        .and_then(|size| dev::parse_size(&size))
+    {
+        window.resolution = (width, height).into();
+    }
     let mut app = App::new();
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
-        primary_window: Some(Window {
-            title: "bevy-ball".into(),
-            // On the web, size the canvas to its parent element (see wasm/index.html).
-            fit_canvas_to_parent: true,
-            ..default()
-        }),
+        primary_window: Some(window),
         ..default()
     }))
     // Avian's physics; it steps in Bevy's fixed-timestep schedules.
@@ -119,6 +131,12 @@ mod dev {
     #[derive(Resource)]
     pub struct ForcedTilt(pub Vec2);
 
+    /// `"1280x400"` → `(1280, 400)`.
+    pub fn parse_size(value: &str) -> Option<(u32, u32)> {
+        let (width, height) = value.split_once('x')?;
+        Some((width.trim().parse().ok()?, height.trim().parse().ok()?))
+    }
+
     pub fn parse_tilt(value: &str) -> Option<Vec2> {
         let (x, y) = value.split_once(',')?;
         Some(Vec2::new(x.trim().parse().ok()?, y.trim().parse().ok()?))
@@ -174,6 +192,8 @@ impl Plugin for GamePlugin {
             CameraPlugin,
             OriginalPlugin,
             HudPlugin,
+            ui::UiPlugin,
+            menu::MenuPlugin,
         ))
         // An empty save; `SavePlugin` (desktop/web only) replaces it with the stored one.
         .init_resource::<save::Save>();

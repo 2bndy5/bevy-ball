@@ -9,11 +9,26 @@ use bevy::prelude::*;
 /// What the app as a whole is doing.
 #[derive(States, Default, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AppState {
-    /// Waiting for the level list to load. (A main menu will come after this later.)
+    /// Waiting for the level lists to load.
     #[default]
     Loading,
+    /// The menu: profiles, level select, stats.
+    Menu,
     /// A mini-game is being played.
     Playing,
+}
+
+/// Which menu screen is showing. Only exists while [`AppState::Menu`].
+#[derive(SubStates, Default, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[source(AppState = AppState::Menu)]
+pub enum MenuScreen {
+    /// Pick a level to play.
+    #[default]
+    LevelSelect,
+    /// Pick, add or delete a profile.
+    Profiles,
+    /// Stars, bests and top tens.
+    Stats,
 }
 
 /// Which mini-game is being played. Only exists while [`AppState::Playing`].
@@ -29,6 +44,8 @@ pub struct StatePlugin;
 
 impl Plugin for StatePlugin {
     fn build(&self, app: &mut App) {
-        app.init_state::<AppState>().add_sub_state::<MiniGame>();
+        app.init_state::<AppState>()
+            .add_sub_state::<MenuScreen>()
+            .add_sub_state::<MiniGame>();
     }
 }
