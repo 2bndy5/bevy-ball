@@ -22,7 +22,13 @@ use wasm_bindgen::{JsCast, JsValue, closure::Closure};
 use web_sys::{DeviceOrientationEvent, OrientationLockType};
 
 use super::{InputSource, MotionChoice, MotionReading, Player, apply_motion_choice, motion_wanted};
-use crate::{ball::BallSpawned, menu::PlayLevel, motion::reading_from_event, state::AppState};
+use crate::{
+    ball::BallSpawned,
+    menu::PlayLevel,
+    minigames::original::{NextLevel, RetryLevel},
+    motion::reading_from_event,
+    state::AppState,
+};
 
 thread_local! {
     /// The latest real reading (device-frame gravity) and the screen's rotation at the time,
@@ -32,6 +38,9 @@ thread_local! {
     static WAKE_LOCK: RefCell<Option<JsValue>> = const { RefCell::new(None) };
     /// Set when the page becomes visible again (the browser drops wake locks while hidden).
     static BECAME_VISIBLE: Cell<bool> = const { Cell::new(false) };
+    /// True from a run's first ball until the menu opens: while it's false, a wake lock that
+    /// arrives late is let go at once, and none is retaken.
+    static IN_RUN: Cell<bool> = const { Cell::new(false) };
 }
 
 pub(super) struct WebSensorsPlugin;
@@ -49,8 +58,12 @@ impl Plugin for WebSensorsPlugin {
                 Update,
                 relock_when_visible.run_if(in_state(AppState::Playing)),
             )
-            .add_systems(OnEnter(AppState::Menu), release_wake_lock)
-            .add_observer(fullscreen_landscape)
+            .add_systems(OnEnter(AppState::Menu), leave_run)
+            // Play, Retry and Next are all taps, so each may ask (Retry and Next matter when the
+            // player left fullscreen on the results screen).
+            .add_observer(fullscreen_on_tap::<PlayLevel>)
+            .add_observer(fullscreen_on_tap::<RetryLevel>)
+            .add_observer(fullscreen_on_tap::<NextLevel>)
             .add_observer(wake_lock_on_ball_spawn);
     }
 }
@@ -144,19 +157,25 @@ fn call(target: &JsValue, name: &str, args: &[JsValue]) -> Option<JsValue> {
     method.apply(target, &args).ok()
 }
 
-/// Starting a level with motion on: go fullscreen and lock the screen in landscape, so tilting
+/// Starting a level (or retrying, or going to the next) with motion on: go fullscreen and lock the screen in landscape, so tilting
 /// the phone hard doesn't rotate the picture.
 ///
 /// Browsers only allow fullscreen just after a tap. Bevy handles the tap a frame or two after
 /// the browser saw it, which is still inside that window (a few seconds in Chrome and
 /// Firefox). If it's refused anyway, the controls still follow the screen's rotation (see
 /// [`crate::motion::to_screen_frame`]), so the game stays playable.
-fn fullscreen_landscape(
-    _play: On<PlayLevel>,
+/// Runs [`ask_fullscreen_landscape`] for a tap on a button that triggers `E`. (One generic
+/// function serves several event types: each `fullscreen_on_tap::<E>` is its own observer.)
+fn fullscreen_on_tap<E: Event>(
+    _tap: On<E>,
     choice: Res<MotionChoice>,
     reading: Res<MotionReading>,
 ) {
-    if !motion_wanted(*choice, &reading) {
+    ask_fullscreen_landscape(*choice, &reading);
+}
+
+fn ask_fullscreen_landscape(choice: MotionChoice, reading: &MotionReading) {
+    if !motion_wanted(choice, reading) {
         return;
     }
     info!("Motion play: asking for fullscreen and landscape");
@@ -207,6 +226,12 @@ fn request_wake_lock() {
         then(
             &promise,
             |sentinel| {
+                // The request can resolve after the run ended (the player went to the menu
+                // while the browser was still deciding): let that lock go straight away.
+                if !IN_RUN.get() {
+                    call(&sentinel, "release", &[]);
+                    return;
+                }
                 // Drop any older lock before keeping the new one.
                 release_wake_lock();
                 WAKE_LOCK.with_borrow_mut(|held| *held = Some(sentinel));
@@ -222,9 +247,16 @@ fn release_wake_lock() {
     }
 }
 
+/// The menu opened: the run is over, so the screen may sleep again.
+fn leave_run() {
+    IN_RUN.set(false);
+    release_wake_lock();
+}
+
 /// Each attempt by a motion player keeps the screen on, through to its results screen. (It's
 /// released when the menu opens.)
 fn wake_lock_on_ball_spawn(spawned: On<BallSpawned>, sources: Query<&InputSource>) {
+    IN_RUN.set(true);
     if sources.get(spawned.player) == Ok(&InputSource::MotionSensor) {
         request_wake_lock();
     }
@@ -233,7 +265,7 @@ fn wake_lock_on_ball_spawn(spawned: On<BallSpawned>, sources: Query<&InputSource
 /// The browser drops the wake lock while the page is hidden (another app, the phone locked);
 /// take it again when the player comes back mid-run.
 fn relock_when_visible(players: Query<(&Player, &InputSource)>) {
-    if !BECAME_VISIBLE.replace(false) {
+    if !BECAME_VISIBLE.replace(false) || !IN_RUN.get() {
         return;
     }
     let motion = players

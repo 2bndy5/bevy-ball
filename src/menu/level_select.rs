@@ -26,6 +26,10 @@ pub struct MotionToggleButton;
 #[derive(Component, Debug)]
 pub struct MotionToggle;
 
+/// Marks level select's row of Stats / Change profile / Motion buttons.
+#[derive(Component, Debug)]
+pub struct LevelSelectActions;
+
 /// Flip motion control on or off.
 #[derive(Event, Debug, Clone, Copy, Default)]
 pub struct ToggleMotion;
@@ -36,7 +40,43 @@ fn motion_label(on: bool) -> String {
 
 pub(super) fn build(app: &mut App) {
     app.add_systems(OnEnter(MenuScreen::LevelSelect), spawn)
+        .add_systems(
+            Update,
+            add_motion_toggle
+                .run_if(in_state(MenuScreen::LevelSelect))
+                .run_if(resource_changed::<MotionReading>),
+        )
         .add_observer(toggle_motion);
+}
+
+/// The Motion On/Off button.
+fn motion_toggle_button(choice: MotionChoice, reading: &MotionReading) -> impl Bundle {
+    let on = motion_wanted(choice, reading);
+    (
+        button_with((label(motion_label(on), 26.0), MotionToggle), ToggleMotion),
+        MotionToggleButton,
+        ButtonRole::Menu,
+    )
+}
+
+/// A phone's browser only reports that it has motion sensors with its first reading, which can
+/// come after level select is already showing. This adds the Motion button then, instead of
+/// waiting for the screen to be rebuilt.
+fn add_motion_toggle(
+    mut commands: Commands,
+    reading: Res<MotionReading>,
+    choice: Res<MotionChoice>,
+    rows: Query<Entity, With<LevelSelectActions>>,
+    toggles: Query<(), With<MotionToggleButton>>,
+) {
+    if !reading.available || !toggles.is_empty() {
+        return;
+    }
+    for row in &rows {
+        commands
+            .entity(row)
+            .with_child(motion_toggle_button(*choice, &reading));
+    }
 }
 
 /// Flips motion on or off. The choice is explicit from now on (no longer `Auto`), and the
@@ -142,10 +182,13 @@ fn spawn(
     };
     commands.entity(root).with_children(|root| {
         root.spawn(label(footer, 24.0));
-        root.spawn(Node {
-            column_gap: px(16),
-            ..default()
-        })
+        root.spawn((
+            Node {
+                column_gap: px(16),
+                ..default()
+            },
+            LevelSelectActions,
+        ))
         .with_children(|row| {
             row.spawn((
                 button("Stats", ShowScreen(MenuScreen::Stats)),
@@ -157,12 +200,7 @@ fn spawn(
             ));
             // Only on devices with motion sensors.
             if reading.available {
-                let on = motion_wanted(*choice, &reading);
-                row.spawn((
-                    button_with((label(motion_label(on), 26.0), MotionToggle), ToggleMotion),
-                    MotionToggleButton,
-                    ButtonRole::Menu,
-                ));
+                row.spawn(motion_toggle_button(*choice, &reading));
             }
         });
     });

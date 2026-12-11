@@ -394,6 +394,40 @@ mod tests {
     }
 
     #[test]
+    fn motion_toggle_appears_when_sensors_do() {
+        use crate::input::MotionReading;
+        // On a phone, the first sensor reading can arrive after level select is already up.
+        let mut app = app_with_levels(&["a.map"], &["Ann"]);
+        assert_eq!(motion_toggle(&mut app), None);
+        app.insert_resource(MotionReading {
+            gravity: None,
+            available: true,
+            touch_screen: false,
+            ..default()
+        });
+        app.update();
+        app.update();
+        let toggles = app
+            .world_mut()
+            .query_filtered::<(), With<level_select::MotionToggleButton>>()
+            .iter(app.world())
+            .count();
+        assert_eq!(toggles, 1);
+        // Later readings don't add more.
+        app.world_mut()
+            .resource_mut::<MotionReading>()
+            .set_changed();
+        app.update();
+        app.update();
+        let toggles = app
+            .world_mut()
+            .query_filtered::<(), With<level_select::MotionToggleButton>>()
+            .iter(app.world())
+            .count();
+        assert_eq!(toggles, 1);
+    }
+
+    #[test]
     fn motion_toggle_flips_the_choice() {
         use crate::input::{MotionChoice, MotionReading};
         let mut app = app_with_levels(&["a.map"], &["Ann"]);

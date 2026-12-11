@@ -52,7 +52,7 @@ pub enum OriginalPhase {
 #[derive(Resource, Debug, Clone)]
 pub struct Run(pub RunState);
 
-/// The current level's title (from its `worldspawn`).
+/// The current level's title (from its entry in the level set).
 #[derive(Resource, Debug, Clone, Default)]
 pub struct LevelTitle(pub String);
 
@@ -64,7 +64,7 @@ pub struct RetryLevel;
 #[derive(Event, Debug, Clone, Copy)]
 pub struct NextLevel;
 
-/// The current level's star goals (from its `worldspawn`).
+/// The current level's star goals (from its entry in the level set).
 #[derive(Resource, Debug, Clone, Copy)]
 pub struct LevelGoals(pub StarGoals);
 
