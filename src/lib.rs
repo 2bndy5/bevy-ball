@@ -15,6 +15,7 @@ pub mod input;
 pub mod level;
 pub mod minigames;
 pub mod progress;
+pub mod save;
 pub mod state;
 pub mod tilt;
 
@@ -45,7 +46,12 @@ pub fn run() {
     }))
     // Avian's physics; it steps in Bevy's fixed-timestep schedules.
     .add_plugins(PhysicsPlugins::default())
-    .add_plugins((LevelPlugin, GamePlugin, ball::ball_assets_plugin))
+    .add_plugins((
+        LevelPlugin,
+        save::SavePlugin,
+        GamePlugin,
+        ball::ball_assets_plugin,
+    ))
     .add_systems(Startup, spawn_sun);
 
     #[cfg(not(target_family = "wasm"))]
@@ -168,7 +174,9 @@ impl Plugin for GamePlugin {
             CameraPlugin,
             OriginalPlugin,
             HudPlugin,
-        ));
+        ))
+        // An empty save; `SavePlugin` (desktop/web only) replaces it with the stored one.
+        .init_resource::<save::Save>();
     }
 }
 
