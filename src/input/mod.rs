@@ -11,7 +11,7 @@ mod sensors_web;
 use crate::{
     ball::BallSpawned,
     minigames::original::OriginalPhase,
-    motion::tilt_from_gravity,
+    motion::{tilt_from_gravity, to_screen_frame},
     tilt::{TiltConfig, clamp_tilt},
 };
 
@@ -46,8 +46,13 @@ pub struct TiltInput {
 /// browser build has one so far). On desktop it stays empty and nothing uses motion.
 #[derive(Resource, Debug, Default, Clone, Copy, PartialEq)]
 pub struct MotionReading {
-    /// Which way gravity points, in the screen frame (see [`crate::motion`]), if known.
+    /// Which way gravity points, in the phone's own (device) frame (see [`crate::motion`]),
+    /// if known.
     pub gravity: Option<Vec3>,
+    /// How far the browser has rotated the picture (`screen.orientation.angle`, degrees).
+    /// Applied to the reading *and* the calibrated level pose together, so a rotation mid-run
+    /// doesn't turn the controls.
+    pub screen_angle: f32,
     /// Whether a real reading has ever arrived, i.e. this device has motion sensors.
     pub available: bool,
     /// Whether the main pointer is a touch screen (phones, tablets), rather than a mouse.
@@ -200,7 +205,15 @@ pub fn read_player_input(
                     // No level pose yet (the ball appeared before the first reading): the
                     // first reading is it.
                     let level = *neutral.0.get_or_insert(gravity);
-                    tilt_from_gravity(gravity, level, config.sensor_full_tilt, config.deadzone)
+                    // Both are in the phone's own frame; turn both to the screen as it is
+                    // *now*, so a mid-run rotation can't put them in different frames.
+                    let angle = reading.screen_angle;
+                    tilt_from_gravity(
+                        to_screen_frame(gravity, angle),
+                        to_screen_frame(level, angle),
+                        config.sensor_full_tilt,
+                        config.deadzone,
+                    )
                 }
                 _ => Vec2::ZERO,
             };
@@ -356,6 +369,7 @@ mod tests {
             gravity,
             available: true,
             touch_screen: true,
+            ..default()
         });
         app
     }
@@ -408,6 +422,39 @@ mod tests {
     }
 
     #[test]
+    fn rotating_the_screen_keeps_the_controls() {
+        use crate::motion::gravity_from_orientation as pose;
+        // Held sideways (landscape) and calibrated there; the reading and the level pose are
+        // both in the phone's own frame.
+        let mut app = motion_app(Some(pose(0.0, -50.0)), Some(pose(0.0, -50.0)));
+        let angle = |app: &mut App, degrees: f32| {
+            app.world_mut().resource_mut::<MotionReading>().screen_angle = degrees;
+            app.update();
+        };
+        angle(&mut app, 90.0);
+        assert!(player_zero_tilt(&mut app).length() < 1e-4);
+        // The browser flips the picture (landscape the other way round): still level.
+        angle(&mut app, 270.0);
+        assert!(player_zero_tilt(&mut app).length() < 1e-4);
+
+        // Lower the phone's right edge 10 degrees. At 90 degrees that edge is the top of the
+        // picture, so the ball rolls away; flipped, it is the bottom, so the ball comes back.
+        app.world_mut().resource_mut::<MotionReading>().gravity = Some(pose(0.0, -40.0));
+        angle(&mut app, 90.0);
+        assert!(
+            player_zero_tilt(&mut app).y > 0.1,
+            "{}",
+            player_zero_tilt(&mut app)
+        );
+        angle(&mut app, 270.0);
+        assert!(
+            player_zero_tilt(&mut app).y < -0.1,
+            "{}",
+            player_zero_tilt(&mut app)
+        );
+    }
+
+    #[test]
     fn calibrate_resets_the_neutral() {
         let reading = gravity_from_orientation(30.0, 0.0);
         let mut app = motion_app(Some(Vec3::NEG_Z), Some(reading));
@@ -421,6 +468,7 @@ mod tests {
             gravity: None,
             available,
             touch_screen,
+            ..default()
         };
         for (available, touch) in [(false, false), (false, true), (true, false), (true, true)] {
             let r = reading(available, touch);
@@ -440,6 +488,7 @@ mod tests {
             gravity: Some(Vec3::NEG_Z),
             available: true,
             touch_screen: true,
+            ..default()
         }
     }
 

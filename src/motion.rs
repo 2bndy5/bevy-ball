@@ -43,20 +43,15 @@ pub fn to_screen_frame(gravity: Vec3, screen_angle_deg: f32) -> Vec3 {
     )
 }
 
-/// One `deviceorientation` event as screen-frame gravity, or `None` if it carried no angles.
+/// One `deviceorientation` event as gravity in the device frame, or `None` if it carried no
+/// angles.
 ///
 /// Desktop browsers without sensors fire a single event with null angles; that must not count
-/// as a phone.
-pub fn reading_from_event(
-    beta: Option<f64>,
-    gamma: Option<f64>,
-    screen_angle_deg: f32,
-) -> Option<Vec3> {
-    let (beta, gamma) = (beta?, gamma?);
-    Some(to_screen_frame(
-        gravity_from_orientation(beta as f32, gamma as f32),
-        screen_angle_deg,
-    ))
+/// as a phone. Readings stay in the device frame: the calibrated level pose is kept that way
+/// too, and both are turned to the screen together when tilt is worked out (see
+/// `crate::input`), so a mid-run screen rotation can't mismatch them.
+pub fn reading_from_event(beta: Option<f64>, gamma: Option<f64>) -> Option<Vec3> {
+    Some(gravity_from_orientation(beta? as f32, gamma? as f32))
 }
 
 /// The tilt input (`[-1, 1]²`, like a stick) for gravity `gravity`, measured from the
@@ -128,10 +123,10 @@ mod tests {
 
     #[test]
     fn null_angles_are_not_a_reading() {
-        assert_eq!(reading_from_event(None, Some(1.0), 0.0), None);
-        assert_eq!(reading_from_event(Some(1.0), None, 0.0), None);
-        assert_eq!(reading_from_event(None, None, 0.0), None);
-        assert!(reading_from_event(Some(0.0), Some(0.0), 0.0).is_some());
+        assert_eq!(reading_from_event(None, Some(1.0)), None);
+        assert_eq!(reading_from_event(Some(1.0), None), None);
+        assert_eq!(reading_from_event(None, None), None);
+        assert!(reading_from_event(Some(0.0), Some(0.0)).is_some());
     }
 
     #[test]

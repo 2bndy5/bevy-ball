@@ -387,6 +387,7 @@ mod tests {
             gravity: None,
             available: true,
             touch_screen: false,
+            ..default()
         });
         reopen_level_select(&mut app);
         assert_eq!(motion_toggle(&mut app).as_deref(), Some("Motion: Off"));
@@ -400,6 +401,7 @@ mod tests {
             gravity: None,
             available: true,
             touch_screen: true,
+            ..default()
         });
         reopen_level_select(&mut app);
         assert_eq!(motion_toggle(&mut app).as_deref(), Some("Motion: On"));

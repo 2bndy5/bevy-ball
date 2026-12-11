@@ -25,9 +25,9 @@ use super::{InputSource, MotionChoice, MotionReading, Player, apply_motion_choic
 use crate::{ball::BallSpawned, menu::PlayLevel, motion::reading_from_event, state::AppState};
 
 thread_local! {
-    /// The latest real reading (screen-frame gravity), written by the `deviceorientation`
-    /// callback.
-    static LATEST: Cell<Option<Vec3>> = const { Cell::new(None) };
+    /// The latest real reading (device-frame gravity) and the screen's rotation at the time,
+    /// written by the `deviceorientation` callback.
+    static LATEST: Cell<Option<(Vec3, f32)>> = const { Cell::new(None) };
     /// The screen wake lock we hold (a `WakeLockSentinel`), if any.
     static WAKE_LOCK: RefCell<Option<JsValue>> = const { RefCell::new(None) };
     /// Set when the page becomes visible again (the browser drops wake locks while hidden).
@@ -70,13 +70,13 @@ fn listen(mut reading: ResMut<MotionReading>) {
 
     let on_orientation =
         Closure::<dyn FnMut(DeviceOrientationEvent)>::new(|event: DeviceOrientationEvent| {
-            // Read the screen's rotation now: it can change between events.
+            // Note the screen's rotation with each reading: it can change between events.
             let angle = web_sys::window()
                 .and_then(|window| window.screen().ok())
                 .and_then(|screen| screen.orientation().angle().ok())
                 .unwrap_or(0);
-            if let Some(gravity) = reading_from_event(event.beta(), event.gamma(), angle as f32) {
-                LATEST.set(Some(gravity));
+            if let Some(gravity) = reading_from_event(event.beta(), event.gamma()) {
+                LATEST.set(Some((gravity, f32::from(angle))));
             }
         });
     if let Err(error) = window.add_event_listener_with_callback(
@@ -108,9 +108,10 @@ fn listen(mut reading: ResMut<MotionReading>) {
 
 /// Copies the latest reading into [`MotionReading`] for this frame.
 fn update_motion_reading(mut reading: ResMut<MotionReading>) {
-    if let Some(gravity) = LATEST.get() {
+    if let Some((gravity, screen_angle)) = LATEST.get() {
         let updated = MotionReading {
             gravity: Some(gravity),
+            screen_angle,
             available: true,
             ..*reading
         };
