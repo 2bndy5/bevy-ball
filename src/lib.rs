@@ -53,11 +53,28 @@ pub fn run() {
     {
         window.resolution = (width, height).into();
     }
+    #[cfg_attr(target_family = "wasm", allow(unused_mut))]
+    let mut asset_plugin = AssetPlugin::default();
+    #[cfg(not(target_family = "wasm"))]
+    if let (Ok(exe), Ok(work_dir)) = (std::env::current_exe(), std::env::current_dir())
+        && let Some(exe_dir) = exe.parent()
+    {
+        let env_root_set = std::env::var_os("BEVY_ASSET_ROOT").is_some()
+            || std::env::var_os("CARGO_MANIFEST_DIR").is_some();
+        if let Some(folder) = asset_folder_fallback(exe_dir, &work_dir, env_root_set) {
+            // An absolute path replaces Bevy's base folder rather than joining onto it.
+            asset_plugin.file_path = folder.to_string_lossy().into_owned();
+        }
+    }
     let mut app = App::new();
-    app.add_plugins(DefaultPlugins.set(WindowPlugin {
-        primary_window: Some(window),
-        ..default()
-    }))
+    app.add_plugins(
+        DefaultPlugins
+            .set(WindowPlugin {
+                primary_window: Some(window),
+                ..default()
+            })
+            .set(asset_plugin),
+    )
     // Avian's physics; it steps in Bevy's fixed-timestep schedules.
     .add_plugins(PhysicsPlugins::default())
     .add_plugins((
@@ -121,6 +138,23 @@ pub fn run() {
     }
 
     app.run();
+}
+
+/// Where to load assets from when Bevy's own choice would miss them.
+///
+/// Bevy looks in `BEVY_ASSET_ROOT`, else `CARGO_MANIFEST_DIR` (set by `cargo run`), else the
+/// folder holding the executable; never the working folder. Release builds ship `assets/`
+/// beside the executable, but a dev build started outside cargo (say, from Steam, to use its
+/// controller support) lives in `target/debug/` with no assets there. In that case, if the
+/// working folder has an `assets/` folder, use it.
+#[cfg(not(target_family = "wasm"))]
+fn asset_folder_fallback(
+    exe_dir: &std::path::Path,
+    work_dir: &std::path::Path,
+    env_root_set: bool,
+) -> Option<std::path::PathBuf> {
+    let candidate = work_dir.join("assets");
+    (!env_root_set && !exe_dir.join("assets").is_dir() && candidate.is_dir()).then_some(candidate)
 }
 
 /// Development helpers.
@@ -228,6 +262,33 @@ impl Plugin for GamePlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(not(target_family = "wasm"))]
+    #[test]
+    fn assets_fall_back_to_the_working_folder() {
+        let root = std::env::temp_dir().join("bevy-ball-test-asset-folder");
+        let _ = std::fs::remove_dir_all(&root);
+        let exe_dir = root.join("target/debug");
+        let work_dir = root.join("project");
+        std::fs::create_dir_all(&exe_dir).unwrap();
+        std::fs::create_dir_all(work_dir.join("assets")).unwrap();
+
+        // Launched from outside cargo (e.g. Steam), assets only in the working folder: use it.
+        assert_eq!(
+            asset_folder_fallback(&exe_dir, &work_dir, false),
+            Some(work_dir.join("assets"))
+        );
+        // `BEVY_ASSET_ROOT` or `cargo run` (`CARGO_MANIFEST_DIR`) set: leave it to Bevy.
+        assert_eq!(asset_folder_fallback(&exe_dir, &work_dir, true), None);
+        // Assets next to the exe (a release build): leave it to Bevy.
+        std::fs::create_dir_all(exe_dir.join("assets")).unwrap();
+        assert_eq!(asset_folder_fallback(&exe_dir, &work_dir, false), None);
+        // Nowhere to be found: nothing better to offer.
+        std::fs::remove_dir_all(work_dir.join("assets")).unwrap();
+        std::fs::remove_dir_all(exe_dir.join("assets")).unwrap();
+        assert_eq!(asset_folder_fallback(&exe_dir, &work_dir, false), None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn app_builds() {
