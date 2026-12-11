@@ -59,6 +59,9 @@ pub struct TiltConfig {
     /// Stick deflection (0..1) below which input is ignored, so a resting stick that isn't
     /// perfectly centred doesn't make the ball creep.
     pub deadzone: f32,
+    /// How far (radians) a phone must be tipped from its calibrated level for full tilt. See
+    /// [`crate::motion::tilt_from_gravity`].
+    pub sensor_full_tilt: f32,
 }
 
 impl Default for TiltConfig {
@@ -67,6 +70,7 @@ impl Default for TiltConfig {
             max_tilt: 20f32.to_radians(),
             gravity: 9.81,
             deadzone: 0.1,
+            sensor_full_tilt: 20f32.to_radians(),
         }
     }
 }
@@ -117,6 +121,13 @@ pub fn tilted_gravity(tilt: Vec2, yaw: f32, cfg: &TiltConfig) -> Vec3 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn phone_full_tilt_matches_the_board_by_default() {
+        // Tilting the phone 20 degrees tilts the board its full 20 degrees.
+        let config = TiltConfig::default();
+        assert_eq!(config.sensor_full_tilt, config.max_tilt);
+    }
     use std::f32::consts::FRAC_PI_2;
 
     fn approx(a: Vec3, b: Vec3) -> bool {
