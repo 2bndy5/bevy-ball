@@ -11,7 +11,7 @@ use crate::{
     progress::level_key,
     save::Save,
     state::MenuScreen,
-    ui::{DefaultFocus, button, button_with, label, stars_text},
+    ui::{ButtonRole, DefaultFocus, button, button_with, label, stars_text},
 };
 
 /// Tags a level button with the level it plays (so tests can find it).
@@ -139,14 +139,21 @@ fn spawn(
             ..default()
         })
         .with_children(|row| {
-            row.spawn(button("Stats", ShowScreen(MenuScreen::Stats)));
-            row.spawn(button("Change profile", ShowScreen(MenuScreen::Profiles)));
+            row.spawn((
+                button("Stats", ShowScreen(MenuScreen::Stats)),
+                ButtonRole::Menu,
+            ));
+            row.spawn((
+                button("Change profile", ShowScreen(MenuScreen::Profiles)),
+                ButtonRole::Menu,
+            ));
             // Only on devices with motion sensors.
             if reading.available {
                 let on = motion_wanted(*choice, &reading);
                 row.spawn((
                     button_with((label(motion_label(on), 26.0), MotionToggle), ToggleMotion),
                     MotionToggleButton,
+                    ButtonRole::Menu,
                 ));
             }
         });

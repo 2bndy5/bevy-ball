@@ -16,7 +16,7 @@ use crate::{
     progress::star_count,
     save::Save,
     state::MiniGame,
-    ui::{DefaultFocus, TEXT, button, coloured_label, label, tap_button},
+    ui::{ButtonRole, DefaultFocus, TEXT, button, coloured_label, label, tap_button},
 };
 
 /// Seconds shown with one decimal, rounded *down* so "0.0" only shows when time is really up.
@@ -114,8 +114,16 @@ fn spawn_hud(mut commands: Commands) {
                         },
                         children![
                             // Tap-only (see `tap_button`): a gamepad's South must not quit.
-                            (tap_button("Calibrate", Calibrate), HudCalibrateButton),
-                            (tap_button("Menu", BackToMenu), HudMenuButton),
+                            (
+                                tap_button("Calibrate", Calibrate),
+                                ButtonRole::Menu,
+                                HudCalibrateButton,
+                            ),
+                            (
+                                tap_button("Menu", BackToMenu),
+                                ButtonRole::Menu,
+                                HudMenuButton
+                            ),
                         ],
                     ),
                 ],
@@ -151,7 +159,7 @@ fn spawn_hud(mut commands: Commands) {
             children![
                 (CalibrationPromptText, label("", 32.0)),
                 // Tap-only like the HUD buttons; skips the rest of the wait.
-                tap_button("Set level now", SetLevelNow),
+                (tap_button("Set level now", SetLevelNow), ButtonRole::Menu),
             ],
         )],
     ));
@@ -396,12 +404,20 @@ fn spawn_results(
                 // Focus starts on Next after a win, Retry after a loss, so Enter / gamepad
                 // South does the obvious thing.
                 if won {
-                    buttons.spawn((button("Next  (Enter)", NextLevel), DefaultFocus));
-                    buttons.spawn(button("Retry  (R)", RetryLevel));
+                    buttons.spawn((
+                        button("Next  (Enter)", NextLevel),
+                        ButtonRole::Go,
+                        DefaultFocus,
+                    ));
+                    buttons.spawn((button("Retry  (R)", RetryLevel), ButtonRole::Redo));
                 } else {
-                    buttons.spawn((button("Retry  (Enter / R)", RetryLevel), DefaultFocus));
+                    buttons.spawn((
+                        button("Retry  (Enter / R)", RetryLevel),
+                        ButtonRole::Redo,
+                        DefaultFocus,
+                    ));
                 }
-                buttons.spawn(button("Menu  (Esc)", BackToMenu));
+                buttons.spawn((button("Menu  (Esc)", BackToMenu), ButtonRole::Menu));
             });
     });
 }

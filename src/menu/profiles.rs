@@ -19,7 +19,7 @@ use crate::{
     progress::MAX_NAME_LEN,
     save::{Save, SaveNotice},
     state::MenuScreen,
-    ui::{DefaultFocus, Focusable, button, coloured_label, label},
+    ui::{ButtonRole, DefaultFocus, Focusable, button, coloured_label, label},
 };
 
 /// Everything a button on this screen can do. It's both the event the button triggers and a
@@ -131,10 +131,13 @@ fn spawn(mut commands: Commands, notice: Option<Res<SaveNotice>>) {
                         BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.4)),
                         BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.3)),
                     ),
-                    action_button("Add", ProfileAction::Add),
+                    (action_button("Add", ProfileAction::Add), ButtonRole::Go),
                 ],
             ),
-            action_button("Quick add", ProfileAction::QuickAdd),
+            (
+                action_button("Quick add", ProfileAction::QuickAdd),
+                ButtonRole::Go
+            ),
             (ProfileError, coloured_label("", 22.0, ERROR)),
             (
                 coloured_label(notice, 20.0, ERROR),
@@ -186,10 +189,14 @@ fn rebuild_list(
                         format!("Delete {name} and all {name}'s stars?"),
                         24.0,
                     ));
-                    row.spawn(action_button("Yes", ProfileAction::ConfirmDelete(true)));
+                    row.spawn((
+                        action_button("Yes", ProfileAction::ConfirmDelete(true)),
+                        ButtonRole::Redo,
+                    ));
                     // "No" gets focus, so a stray Enter doesn't delete anything.
                     row.spawn((
                         action_button("No", ProfileAction::ConfirmDelete(false)),
+                        ButtonRole::Menu,
                         DefaultFocus,
                     ));
                 });
@@ -206,7 +213,10 @@ fn rebuild_list(
                 if opening && i == wanted {
                     focus.set(select, bevy::input_focus::FocusCause::Navigated);
                 }
-                row.spawn(action_button("Delete", ProfileAction::Delete(i)));
+                row.spawn((
+                    action_button("Delete", ProfileAction::Delete(i)),
+                    ButtonRole::Redo,
+                ));
             });
         }
     });

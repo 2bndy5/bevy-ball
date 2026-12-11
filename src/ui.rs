@@ -26,6 +26,31 @@ pub const TEXT: Color = Color::srgb(0.95, 0.95, 0.95);
 const BUTTON_IDLE: Color = Color::srgba(1.0, 1.0, 1.0, 0.15);
 const BUTTON_FOCUSED: Color = Color::srgba(1.0, 1.0, 1.0, 0.4);
 
+/// What a button does, which sets its colour: green goes forward, red starts again or removes
+/// something, blue opens menus and settings. Add it next to a button bundle, e.g.
+/// `(button("Next", NextLevel), ButtonRole::Go)`; a button without one stays neutral grey
+/// (level tiles and list rows, which are things to pick rather than actions).
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ButtonRole {
+    Go,
+    Redo,
+    Menu,
+}
+
+/// A button's background: its role's colour, lighter while it has focus.
+fn button_colour(role: Option<ButtonRole>, focused: bool) -> Color {
+    match (role, focused) {
+        (None, false) => BUTTON_IDLE,
+        (None, true) => BUTTON_FOCUSED,
+        (Some(ButtonRole::Go), false) => Color::srgb(0.16, 0.55, 0.28),
+        (Some(ButtonRole::Go), true) => Color::srgb(0.30, 0.78, 0.42),
+        (Some(ButtonRole::Redo), false) => Color::srgb(0.62, 0.20, 0.18),
+        (Some(ButtonRole::Redo), true) => Color::srgb(0.86, 0.34, 0.30),
+        (Some(ButtonRole::Menu), false) => Color::srgb(0.18, 0.34, 0.66),
+        (Some(ButtonRole::Menu), true) => Color::srgb(0.32, 0.52, 0.90),
+    }
+}
+
 /// Something keyboard/gamepad focus can land on (buttons, and text boxes).
 #[derive(Component, Debug, Default)]
 pub struct Focusable;
@@ -265,17 +290,14 @@ fn activate_with_gamepad(
     }
 }
 
-/// Lights up the focused button.
+/// Colours every button by its [`ButtonRole`], lighting up the focused one. (Tap buttons are
+/// never focused, so they just keep their idle colour.)
 fn show_focus(
     focus: Res<InputFocus>,
-    mut buttons: Query<(Entity, &mut BackgroundColor), With<Button>>,
+    mut buttons: Query<(Entity, &mut BackgroundColor, Option<&ButtonRole>), With<Button>>,
 ) {
-    for (entity, mut colour) in &mut buttons {
-        let wanted = if focus.get() == Some(entity) {
-            BUTTON_FOCUSED
-        } else {
-            BUTTON_IDLE
-        };
+    for (entity, mut colour, role) in &mut buttons {
+        let wanted = button_colour(role.copied(), focus.get() == Some(entity));
         colour.set_if_neq(BackgroundColor(wanted));
     }
 }
@@ -291,6 +313,54 @@ mod tests {
 
     #[derive(Resource, Default)]
     struct Presses(u32);
+
+    #[test]
+    fn button_colours_follow_the_role() {
+        let channels = |c: Color| {
+            let c = c.to_srgba();
+            (c.red, c.green, c.blue)
+        };
+        let (r, g, b) = channels(button_colour(Some(ButtonRole::Go), false));
+        assert!(g > r && g > b, "Go is green");
+        let (r, g, b) = channels(button_colour(Some(ButtonRole::Redo), false));
+        assert!(r > g && r > b, "Redo is red");
+        let (r, g, b) = channels(button_colour(Some(ButtonRole::Menu), false));
+        assert!(b > r && b > g, "Menu is blue");
+        assert_eq!(button_colour(None, false), BUTTON_IDLE);
+        // Neutral buttons are see-through white: focus makes them more opaque.
+        assert!(button_colour(None, true).alpha() > button_colour(None, false).alpha());
+        for role in [ButtonRole::Go, ButtonRole::Redo, ButtonRole::Menu] {
+            let (idle, focused) = (
+                button_colour(Some(role), false),
+                button_colour(Some(role), true),
+            );
+            assert!(
+                focused.luminance() > idle.luminance(),
+                "{role:?} lightens on focus"
+            );
+        }
+    }
+
+    #[test]
+    fn show_focus_colours_a_role_button() {
+        let mut world = world();
+        let button = world
+            .spawn((Button, ButtonRole::Redo, BackgroundColor(Color::BLACK)))
+            .id();
+        world.run_system_cached(show_focus).unwrap();
+        assert_eq!(
+            world.get::<BackgroundColor>(button).unwrap().0,
+            button_colour(Some(ButtonRole::Redo), false)
+        );
+        world
+            .resource_mut::<InputFocus>()
+            .set(button, FocusCause::Navigated);
+        world.run_system_cached(show_focus).unwrap();
+        assert_eq!(
+            world.get::<BackgroundColor>(button).unwrap().0,
+            button_colour(Some(ButtonRole::Redo), true)
+        );
+    }
 
     fn world() -> World {
         let mut world = World::new();

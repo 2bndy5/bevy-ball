@@ -16,7 +16,7 @@ use crate::{
     progress::{level_key, star_count},
     save::Save,
     state::MenuScreen,
-    ui::{DefaultFocus, button, label, stars_text},
+    ui::{ButtonRole, DefaultFocus, button, label, stars_text},
 };
 
 /// What the stats screen's buttons do; also a component on each, so tests can find them.
@@ -102,9 +102,15 @@ fn spawn(mut commands: Commands, save: Res<Save>, mut view: ResMut<StatsView>) {
                     ..default()
                 },
                 children![
-                    action_button("< (Q)", StatsAction::PrevProfile),
+                    (
+                        action_button("< (Q)", StatsAction::PrevProfile),
+                        ButtonRole::Menu
+                    ),
                     (StatsProfile, label("", 32.0)),
-                    action_button("(E) >", StatsAction::NextProfile),
+                    (
+                        action_button("(E) >", StatsAction::NextProfile),
+                        ButtonRole::Menu
+                    ),
                 ],
             ),
             (StatsTotal, label("", 26.0)),
@@ -121,7 +127,10 @@ fn spawn(mut commands: Commands, save: Res<Save>, mut view: ResMut<StatsView>) {
                     ..default()
                 },
             ),
-            button("Back  (Esc)", ShowScreen(MenuScreen::LevelSelect)),
+            (
+                button("Back  (Esc)", ShowScreen(MenuScreen::LevelSelect)),
+                ButtonRole::Menu,
+            ),
         ],
     ));
 }
@@ -201,6 +210,7 @@ fn rebuild(
             }
             content.spawn((
                 action_button("Close", StatsAction::CloseTopTen),
+                ButtonRole::Menu,
                 DefaultFocus,
             ));
             return;
