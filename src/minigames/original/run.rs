@@ -22,6 +22,8 @@ pub enum Outcome {
 /// goal reached on the frame the clock runs out still counts.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RunState {
+    /// The level's time limit, in seconds.
+    pub time_limit: f32,
     /// Seconds left on the clock.
     pub time_left: f32,
     /// Coins collected so far.
@@ -34,6 +36,7 @@ pub struct RunState {
 impl RunState {
     pub fn new(time_limit: f32, coins_required: u32) -> Self {
         Self {
+            time_limit,
             time_left: time_limit,
             coins: 0,
             coins_required,

@@ -25,6 +25,15 @@ pub fn format_time(seconds: f32) -> String {
     format!("{tenths:.1}")
 }
 
+/// A run's time taken (see [`crate::progress::LevelRecord::elapsed`]) for lists of records, or
+/// "-" when the level's time limit isn't known yet. Includes the unit ("15.0 s").
+pub fn format_elapsed(time_limit: Option<f32>, time_left: f32) -> String {
+    match time_limit {
+        Some(limit) => format!("{} s", format_time(limit - time_left)),
+        None => "-".to_string(),
+    }
+}
+
 /// Which piece of the HUD a text is, so one system can update them all.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 enum HudField {
@@ -272,7 +281,8 @@ fn spawn_results(
         Outcome::Won { time_left, coins } => (
             "Goal!".to_string(),
             format!(
-                "{} seconds to spare  -  {coins} coins",
+                "Time {}  ({} s to spare)  -  {coins} coins",
+                format_elapsed(run.as_ref().map(|run| run.0.time_limit), time_left),
                 format_time(time_left)
             ),
         ),
@@ -283,8 +293,9 @@ fn spawn_results(
     let top_ten = last_win
         .as_ref()
         .and_then(|win| save.0.levels.get(&win.level_key))
-        .map(|level| level.top_ten.clone())
+        .map(|level| (level.top_ten.clone(), level.time_limit))
         .unwrap_or_default();
+    let (top_ten, time_limit) = top_ten;
 
     let panel = commands
         .spawn((
@@ -359,11 +370,11 @@ fn spawn_results(
                     for (i, entry) in top_ten.iter().enumerate() {
                         let mine = report.rank == Some(i);
                         let row = format!(
-                            "{:>2}. {:<12} {}* {:>5} s  {} coins",
+                            "{:>2}. {:<12} {}* {:>7}  {} coins",
                             i + 1,
                             entry.profile,
                             entry.stars,
-                            format_time(entry.time_left),
+                            format_elapsed(time_limit, entry.time_left),
                             entry.coins
                         );
                         list.spawn(fixed(coloured_label(
@@ -449,6 +460,12 @@ mod tests {
         world.remove_resource::<CalibrationCountdown>();
         world.run_system_cached(show_calibration_prompt).unwrap();
         assert_eq!(world.get::<Node>(prompt).unwrap().display, Display::None);
+    }
+
+    #[test]
+    fn elapsed_format() {
+        assert_eq!(format_elapsed(Some(60.0), 44.95), "15.0 s");
+        assert_eq!(format_elapsed(None, 44.95), "-");
     }
 
     #[test]

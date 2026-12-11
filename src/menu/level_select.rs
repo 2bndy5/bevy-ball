@@ -4,7 +4,7 @@ use bevy::prelude::*;
 
 use super::{PlayLevel, ShowScreen, screen_root};
 use crate::{
-    hud::format_time,
+    hud::format_elapsed,
     input::{MotionChoice, MotionReading, motion_wanted},
     level::{CurrentLevel, LevelSet, LevelSets, display_name},
     minigames::MiniGameKind,
@@ -93,18 +93,18 @@ fn spawn(
             })
             .with_children(|grid| {
                 for (index, file) in set.levels.iter().enumerate() {
-                    let record = profile.as_ref().and_then(|profile| {
-                        save.0
-                            .levels
-                            .get(&level_key(kind, file))?
-                            .per_profile
-                            .get(profile)
-                    });
+                    let level_record = save.0.levels.get(&level_key(kind, file));
+                    let record = profile
+                        .as_ref()
+                        .and_then(|profile| level_record?.per_profile.get(profile));
                     let detail = match record {
                         Some(record) => format!(
-                            "{}  best {} s",
+                            "{}  best {}",
                             stars_text(record.stars),
-                            format_time(record.best_time_left)
+                            format_elapsed(
+                                level_record.and_then(|level| level.time_limit),
+                                record.best_time_left
+                            )
                         ),
                         None => format!("{}  not won yet", stars_text([false; 3])),
                     };
