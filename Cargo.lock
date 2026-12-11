@@ -509,9 +509,11 @@ dependencies = [
  "bevy_trenchbroom",
  "directories",
  "image",
+ "js-sys",
  "quake-map",
  "ron",
  "serde",
+ "wasm-bindgen",
  "web-sys",
 ]
 

@@ -5,6 +5,9 @@
 //! from. Couch co-op later is "spawn another player bound to another gamepad".
 use bevy::prelude::*;
 
+#[cfg(target_family = "wasm")]
+mod sensors_web;
+
 use crate::{
     ball::BallSpawned,
     minigames::original::OriginalPhase,
@@ -108,6 +111,9 @@ impl Plugin for PlayerInputPlugin {
                     .chain()
                     .after(bevy::input::InputSystems),
             );
+        // The browser build reads the phone's motion sensors into `MotionReading`.
+        #[cfg(target_family = "wasm")]
+        app.add_plugins(sensors_web::WebSensorsPlugin);
     }
 }
 
