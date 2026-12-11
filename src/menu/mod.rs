@@ -106,6 +106,8 @@ fn menu_back(
     gamepads: Query<&Gamepad>,
     screen: Res<State<MenuScreen>>,
     save: Res<Save>,
+    pending_delete: Res<profiles::PendingDelete>,
+    mut commands: Commands,
     mut next: ResMut<NextState<MenuScreen>>,
 ) {
     let back = keys.is_some_and(|keys| keys.just_pressed(KeyCode::Escape))
@@ -113,6 +115,12 @@ fn menu_back(
             .iter()
             .any(|pad| pad.just_pressed(GamepadButton::East));
     if !back {
+        return;
+    }
+    // Back answers "no" to a "delete this profile?" question first (focus goes back to the
+    // Delete button, as for "No").
+    if pending_delete.0.is_some() {
+        commands.trigger(profiles::ProfileAction::ConfirmDelete(false));
         return;
     }
     // (The stats screen handles its own Back: it may close a top ten first.)
