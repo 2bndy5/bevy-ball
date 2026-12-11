@@ -67,13 +67,41 @@ pub fn button(
     text: impl Into<String>,
     event: impl Event<Trigger<'static>: Default> + Copy,
 ) -> impl Bundle {
+    button_with(label(text, 26.0), event)
+}
+
+/// [`button`] with a label of your own (e.g. one with a marker, to change its text later).
+pub fn button_with(
+    label: impl Bundle,
+    event: impl Event<Trigger<'static>: Default> + Copy,
+) -> impl Bundle {
     (
-        Button,
         Focusable,
         // Bevy only lets a click focus entities with a `TabIndex`; without one, a click clears
         // focus instead. (We don't use Tab navigation; the index is just that marker.)
         TabIndex(0),
         AutoDirectionalNavigation::default(),
+        tap_button_with(label, event),
+    )
+}
+
+/// A button for touch screens and mice only: keyboard and gamepad focus never land on it.
+///
+/// The in-game HUD uses these. If they could be focused, [`keep_focus`] would focus one during
+/// play, and gamepad South (or Enter) would press it by accident.
+pub fn tap_button(
+    text: impl Into<String>,
+    event: impl Event<Trigger<'static>: Default> + Copy,
+) -> impl Bundle {
+    tap_button_with(label(text, 26.0), event)
+}
+
+fn tap_button_with(
+    label: impl Bundle,
+    event: impl Event<Trigger<'static>: Default> + Copy,
+) -> impl Bundle {
+    (
+        Button,
         Node {
             padding: UiRect::axes(px(24), px(12)),
             border_radius: BorderRadius::all(px(8)),
@@ -81,7 +109,7 @@ pub fn button(
             ..default()
         },
         BackgroundColor(BUTTON_IDLE),
-        children![label(text, 26.0)],
+        children![label],
         // `observe` adds an *entity* observer: it runs only when this button is activated.
         // (A bare `Observer` component here would instead turn the button itself into a global
         // observer of every activation.)
@@ -261,6 +289,18 @@ mod tests {
             first
         };
         assert_eq!(world.resource::<InputFocus>().get(), Some(other));
+    }
+
+    #[test]
+    fn tap_buttons_never_take_focus() {
+        let mut world = world();
+        let tap = world.spawn(tap_button("Menu", Pressed)).id();
+        let normal = world.spawn(button("Retry", Pressed)).id();
+        world.run_system_cached(keep_focus).unwrap();
+        assert_eq!(world.resource::<InputFocus>().get(), Some(normal));
+        world.despawn(normal);
+        world.run_system_cached(keep_focus).unwrap();
+        assert_ne!(world.resource::<InputFocus>().get(), Some(tap));
     }
 
     #[test]

@@ -7,6 +7,7 @@
 use bevy::prelude::*;
 
 use crate::{
+    input::{Calibrate, InputSource, Player},
     menu::BackToMenu,
     minigames::original::{
         FailReason, LastWin, LevelTitle, NextLevel, OriginalPhase, Outcome, RetryLevel, Run,
@@ -15,7 +16,7 @@ use crate::{
     progress::star_count,
     save::Save,
     state::MiniGame,
-    ui::{DefaultFocus, TEXT, button, coloured_label, label},
+    ui::{DefaultFocus, TEXT, button, coloured_label, label, tap_button},
 };
 
 /// Seconds shown with one decimal, rounded *down* so "0.0" only shows when time is really up.
@@ -32,6 +33,15 @@ enum HudField {
     Coins,
 }
 
+/// The HUD's Menu button: leaves the run, like Esc (for touch screens, which have no Esc).
+#[derive(Component, Debug)]
+pub struct HudMenuButton;
+
+/// The HUD's Calibrate button: makes the phone's current pose count as level. Only shown to
+/// motion (phone) players.
+#[derive(Component, Debug)]
+pub struct HudCalibrateButton;
+
 /// Below this many seconds the clock turns red.
 const HURRY_SECONDS: f32 = 10.0;
 
@@ -43,7 +53,10 @@ pub struct HudPlugin;
 impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(OnEnter(MiniGame::Original), spawn_hud)
-            .add_systems(Update, update_hud.run_if(in_state(MiniGame::Original)))
+            .add_systems(
+                Update,
+                (update_hud, show_calibrate).run_if(in_state(MiniGame::Original)),
+            )
             // After the win is recorded, so the panel can show its stars and top-ten place.
             .add_systems(
                 OnEnter(OriginalPhase::Results),
@@ -67,9 +80,47 @@ fn spawn_hud(mut commands: Commands) {
         children![
             (HudField::Title, label("", 28.0)),
             (HudField::Clock, label("", 40.0)),
-            (HudField::Coins, label("", 28.0)),
+            (
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::End,
+                    row_gap: px(12),
+                    ..default()
+                },
+                children![
+                    (HudField::Coins, label("", 28.0)),
+                    (
+                        Node {
+                            column_gap: px(12),
+                            ..default()
+                        },
+                        children![
+                            // Tap-only (see `tap_button`): a gamepad's South must not quit.
+                            (tap_button("Calibrate", Calibrate), HudCalibrateButton),
+                            (tap_button("Menu", BackToMenu), HudMenuButton),
+                        ],
+                    ),
+                ],
+            ),
         ],
     ));
+}
+
+/// Shows the Calibrate button only while player 0 tilts with the phone.
+fn show_calibrate(
+    players: Query<(&Player, &InputSource)>,
+    mut buttons: Query<&mut Node, With<HudCalibrateButton>>,
+) {
+    let motion = players
+        .iter()
+        .any(|(player, source)| player.index == 0 && *source == InputSource::MotionSensor);
+    let display = if motion { Display::Flex } else { Display::None };
+    for mut node in &mut buttons {
+        // Only write on change, so the layout isn't redone every frame.
+        if node.display != display {
+            node.display = display;
+        }
+    }
 }
 
 /// Empties a text, without marking it changed (and re-laid-out) every frame when already empty.
@@ -292,6 +343,21 @@ mod tests {
         for field in [clock, coins, title] {
             assert_eq!(world.get::<Text>(field).unwrap().0, "");
         }
+    }
+
+    #[test]
+    fn calibrate_button_shows_only_for_motion_players() {
+        use crate::input::{InputSource, Player};
+        let mut world = World::new();
+        let player = world
+            .spawn((Player { index: 0 }, InputSource::KeyboardMouse))
+            .id();
+        let button = world.spawn((HudCalibrateButton, Node::default())).id();
+        world.run_system_cached(show_calibrate).unwrap();
+        assert_eq!(world.get::<Node>(button).unwrap().display, Display::None);
+        world.entity_mut(player).insert(InputSource::MotionSensor);
+        world.run_system_cached(show_calibrate).unwrap();
+        assert_ne!(world.get::<Node>(button).unwrap().display, Display::None);
     }
 
     #[test]
