@@ -60,8 +60,8 @@ Profiles, stars and top tens are saved as [RON] text:
 - **Web:** the browser's local storage for the page (key `bevy-ball/save`).
 
 If the save can't be read, the game starts fresh, keeps the old data as `save.ron.bad` (or
-`.bad.1`, …) and says so on the profiles screen. Saves from a newer version of the game are left
-untouched.
+`.bad.1`, …) and says so on the profiles screen. A save written by a newer version of the game counts as unreadable too: it is set aside
+the same way (not deleted), so going back to the newer version means restoring that `.bad` copy.
 
 ## Development
 

@@ -122,7 +122,6 @@ fn update_hud(
     }
 }
 
-/// A clickable button that triggers `event` (the same thing its keyboard shortcut does).
 /// Gold for stars earned for the first time.
 const NEW_STAR: Color = Color::srgb(1.0, 0.82, 0.25);
 /// Dim for stars not earned, and for other people's top-ten rows next to yours.

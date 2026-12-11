@@ -59,7 +59,7 @@ pub struct LevelTitle(pub String);
 #[derive(Event, Debug, Clone, Copy)]
 pub struct RetryLevel;
 
-/// Ask to play the next level (after the last, back to the first).
+/// Ask to play the next level (after the last one, back to level select).
 #[derive(Event, Debug, Clone, Copy)]
 pub struct NextLevel;
 

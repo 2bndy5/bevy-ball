@@ -20,6 +20,30 @@ Format: `- [ ] **area**: problem — where — (found in)`.
   not the system chain; the input clamp test has no gamepad. Add an ECS test that writes a goal
   contact on the frame the clock empties — `src/minigames/original/`, `src/input.rs` — (M1–3
   review)
+- [ ] **focus**: after confirming or cancelling a profile delete, focus falls to an arbitrary
+  button (often another profile's Delete); give every screen and rebuild an explicit focus
+  target and keep `keep_focus` as a last resort — `src/menu/profiles.rs`, `src/ui.rs` — (M4 review)
+- [ ] **menu**: level select ignores Esc / gamepad East (spec: Back on every screen; it is the
+  hub, so confirm the intended target) — `src/menu/mod.rs` `menu_back` — (M4 review)
+- [ ] **menu**: Esc / East can't cancel a pending profile delete when no profile is active;
+  Back should cancel the prompt first — `src/menu/profiles.rs` — (M4 review)
+- [ ] **layout**: menu screens don't clip in short windows (Stats with a top ten open, Profiles
+  with many profiles): reuse the results panel's `min_height: 0` + `clip_y` — matters for
+  phones (M6) — `src/menu/mod.rs` `screen_root` — (M4 review)
+- [ ] **stars**: a level without star keys awards all three stars on any win (missing goals
+  read as 0); skip or warn when goals are missing — `src/minigames/original/mod.rs`
+  `record_win_once` — (M4 review)
+- [ ] **ui**: non-ASCII profile names show as boxes (built-in font is ASCII-only); filter the
+  name box to ASCII or bundle a font (which would also restore ★) — `src/menu/profiles.rs` —
+  (M4 review)
+- [ ] **dev**: `BEVY_BALL_DEV_SCREEN` re-applies on every menu entry and overrides the
+  no-profile rule; apply it once or fold it into `open_menu` — `src/lib.rs` — (M4 review)
+- [ ] **ux**: level select always focuses level 1 (could start on the last played/next level);
+  a win with no profile (dev switch) gives no "not saved" hint; the name box has no focus
+  highlight — `src/menu/level_select.rs`, `src/hud.rs`, `src/ui.rs` `show_focus` — (M4 review)
+- [ ] **input**: two synthetic arrow presses were dropped in the browser pass (right after
+  returning from a run; two presses in one burst); check with a real keyboard, and do a
+  gamepad-only pass (not verified in M4) — `src/ui.rs` `navigate` — (M4 task 8)
 
 ## Done
 

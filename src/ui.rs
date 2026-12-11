@@ -107,7 +107,8 @@ impl Plugin for UiPlugin {
 }
 
 /// Keeps focus on something focusable: on a new screen, or when the focused entity goes away,
-/// focus moves to the [`DefaultFocus`] button, else the first-spawned one.
+/// focus moves to the [`DefaultFocus`] button, else any focusable one (the lowest entity id,
+/// which is *not* spawn order: Bevy reuses entity ids).
 pub fn keep_focus(
     mut focus: ResMut<InputFocus>,
     focusables: Query<(Entity, Has<DefaultFocus>), With<Focusable>>,
