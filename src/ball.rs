@@ -1,6 +1,6 @@
 //! The ball: a physics sphere per player, spawned at the level's `ball_start`.
 use avian3d::prelude::*;
-use bevy::prelude::*;
+use bevy::{ecs::system::SystemParam, prelude::*};
 use bevy_trenchbroom::physics::SceneCollidersReady;
 
 use crate::{
@@ -51,10 +51,83 @@ pub fn ball_bundle(radius: f32) -> impl Bundle {
         AngularDamping(0.3),
         // Contacts with coins, goals and fall zones are reported as collision events.
         CollisionEventsEnabled,
+        // Lets [`BallContactHooks`] smooth the seams between floor blocks.
+        ActiveCollisionHooks::MODIFY_CONTACTS,
         // Physics runs at a fixed rate (64 Hz) that doesn't match the screen's. This draws the
         // ball part-way between its last two physics positions, so it moves smoothly.
         TransformInterpolation,
     )
+}
+
+/// How far (metres) an edge contact may sit from a floor's surface and still count as a seam in
+/// that floor.
+const SEAM_TOLERANCE: f32 = 0.02;
+/// Edge contacts tilted further than this (radians) from the floor are real edges, not seams.
+const SEAM_MAX_TILT: f32 = std::f32::consts::FRAC_PI_3;
+
+/// Smooths the seams between a level's blocks for rolling balls.
+///
+/// A level's floor is many convex blocks (one per TrenchBroom brush) joined into one compound
+/// collider. Where two blocks meet flush, a rolling ball touches the *edge* of the next block a
+/// moment before it rolls onto its top. The contact with that edge pushes along the line from
+/// the edge to the ball's centre, tilted backwards and up, and a fast ball hops: a "ghost
+/// collision" (see <https://box2d.org/posts/2020/06/ghost-collisions/>).
+///
+/// Avian's *collision hooks* let a game adjust contacts after they're found and before the
+/// solver uses them. This one runs for contact pairs involving a ball (balls carry
+/// [`ActiveCollisionHooks::MODIFY_CONTACTS`]). All of a pair's contacts arrive together, one
+/// *manifold* per block touched, so the hook can see the face the ball is rolling on next to the
+/// edge it is catching. An edge or corner contact lying on that face's plane, tilted less than
+/// [`SEAM_MAX_TILT`] from it, is a seam, and is dropped: the face already holds the ball up, so
+/// the ball rolls straight over. (Only turning the seam's normal to match the face isn't enough:
+/// its contact point is still ahead of the ball, where a rolling ball's surface moves *down*,
+/// so the solver pushes up hard there.) A face contact (such as rolling into a real ramp) is never changed, and nor is an edge
+/// with no face beside it (rolling off a real drop).
+#[derive(SystemParam)]
+pub struct BallContactHooks<'w, 's> {
+    balls: Query<'w, 's, (), With<Ball>>,
+}
+
+impl CollisionHooks for BallContactHooks<'_, '_> {
+    fn modify_contacts(&self, contacts: &mut ContactPair, _commands: &mut Commands) -> bool {
+        if self.balls.contains(contacts.collider1) || self.balls.contains(contacts.collider2) {
+            smooth_seams(&mut contacts.manifolds);
+        }
+        // `false` would drop the contacts altogether; we only adjust them.
+        true
+    }
+}
+
+/// Whether a contact point touches an edge or corner (rather than a face) of either shape. A
+/// ball only has "faces", so this is about the block.
+fn on_edge_or_corner(point: &ContactPoint) -> bool {
+    [point.feature_id1, point.feature_id2]
+        .iter()
+        .any(|feature| feature.is_edge() || feature.is_vertex())
+}
+
+/// See [`BallContactHooks`]. All manifolds of one pair share a normal direction convention, so
+/// their normals can be compared directly.
+fn smooth_seams(manifolds: &mut Vec<ContactManifold>) {
+    let is_face = |manifold: &ContactManifold| {
+        !manifold.points.is_empty() && !manifold.points.iter().any(on_edge_or_corner)
+    };
+    let faces: Vec<(Vec3, Vec3)> = manifolds
+        .iter()
+        .filter(|manifold| is_face(manifold))
+        .map(|manifold| (manifold.normal, manifold.points[0].point))
+        .collect();
+    let is_seam = |manifold: &ContactManifold| {
+        !is_face(manifold)
+            && faces.iter().any(|(normal, on_face)| {
+                manifold.normal.dot(*normal) > SEAM_MAX_TILT.cos()
+                    && manifold
+                        .points
+                        .iter()
+                        .all(|point| (point.point - *on_face).dot(*normal).abs() < SEAM_TOLERANCE)
+            })
+    };
+    manifolds.retain(|manifold| !is_seam(manifold));
 }
 
 /// Look of the balls, created when there's a renderer.
@@ -200,7 +273,7 @@ mod tests {
             bevy::mesh::MeshPlugin,
             // ...and for scenes (for colliders built from scene meshes).
             bevy::world_serialization::WorldSerializationPlugin,
-            PhysicsPlugins::default(),
+            PhysicsPlugins::default().with_collision_hooks::<BallContactHooks>(),
             BallPlugin,
             TiltPlugin,
         ))
@@ -328,6 +401,118 @@ mod tests {
         assert!(
             (position - (start + Vec3::Y * BALL_RADIUS)).length() < 0.05,
             "{position}"
+        );
+    }
+
+    /// Rolls a ball at `speed` m/s along +X over a floor made of two blocks whose tops meet
+    /// flush at x = 0 (as two brushes in a level do), and returns the highest the ball got.
+    fn highest_over_a_join(speed: f32) -> f32 {
+        let mut app = physics_app();
+        let player = spawn_player(&mut app, Vec2::ZERO);
+        // One static body made of both blocks, like a level's worldspawn (one convex shape per
+        // brush, joined into a compound collider).
+        let block = Collider::cuboid(4.0, 0.25, 4.0);
+        app.world_mut().spawn((
+            RigidBody::Static,
+            Collider::compound(vec![
+                (Vec3::new(-2.0, -0.125, 0.0), Quat::IDENTITY, block.clone()),
+                (Vec3::new(2.0, -0.125, 0.0), Quat::IDENTITY, block),
+            ]),
+            Transform::default(),
+        ));
+        app.world_mut().spawn((
+            Ball { player },
+            ball_bundle(BALL_RADIUS),
+            Transform::from_xyz(-1.5, BALL_RADIUS, 0.0),
+            LinearVelocity(Vec3::X * speed),
+            AngularVelocity(Vec3::NEG_Z * speed / BALL_RADIUS),
+        ));
+        let mut highest: f32 = 0.0;
+        for _ in 0..90 {
+            app.update();
+            let position = ball_translation(&mut app);
+            if position.x < 1.9 {
+                highest = highest.max(position.y);
+            }
+        }
+        highest
+    }
+
+    #[test]
+    fn rolling_across_a_flush_join_stays_on_the_floor() {
+        for speed in [3.0, 6.0, 9.0] {
+            let highest = highest_over_a_join(speed);
+            assert!(
+                highest < BALL_RADIUS + 0.02,
+                "at {speed} m/s the ball rose to {highest} (resting height {BALL_RADIUS})"
+            );
+        }
+    }
+
+    #[test]
+    fn a_fast_ball_still_climbs_ramps_and_flies_off_crests() {
+        // Flat (top y = 0) to x = -3, a 15 degree ramp up to x = 0, then flat again at its top.
+        let top = 3.0 * 15f32.to_radians().tan();
+        let mut app = physics_app();
+        let player = spawn_player(&mut app, Vec2::ZERO);
+        let wedge = Collider::convex_hull(&[
+            Vec3::new(-3.0, 0.0, -2.0),
+            Vec3::new(-3.0, 0.0, 2.0),
+            Vec3::new(0.0, top, -2.0),
+            Vec3::new(0.0, top, 2.0),
+            Vec3::new(-3.0, -0.25, -2.0),
+            Vec3::new(-3.0, -0.25, 2.0),
+            Vec3::new(0.0, -0.25, -2.0),
+            Vec3::new(0.0, -0.25, 2.0),
+        ])
+        .unwrap();
+        app.world_mut().spawn((
+            RigidBody::Static,
+            Collider::compound(vec![
+                (
+                    Vec3::new(-5.0, -0.125, 0.0),
+                    Quat::IDENTITY,
+                    Collider::cuboid(4.0, 0.25, 4.0),
+                ),
+                (Vec3::ZERO, Quat::IDENTITY, wedge),
+                (
+                    Vec3::new(2.0, top - 0.5, 0.0),
+                    Quat::IDENTITY,
+                    Collider::cuboid(4.0, 1.0, 4.0),
+                ),
+            ]),
+            Transform::default(),
+        ));
+        app.world_mut().spawn((
+            Ball { player },
+            ball_bundle(BALL_RADIUS),
+            Transform::from_xyz(-5.0, BALL_RADIUS, 0.0),
+            LinearVelocity(Vec3::X * 9.0),
+            AngularVelocity(Vec3::NEG_Z * 9.0 / BALL_RADIUS),
+        ));
+        let (mut reached_top, mut highest_past_crest) = (false, f32::MIN);
+        for _ in 0..120 {
+            app.update();
+            let position = ball_translation(&mut app);
+            // Never sinks into the ramp: the ramp's face contacts are left alone.
+            if (-3.0..0.0).contains(&position.x) {
+                let surface = (position.x + 3.0) * top / 3.0;
+                assert!(
+                    position.y > surface + BALL_RADIUS - 0.05,
+                    "sank into the ramp: {position}"
+                );
+            }
+            if (0.0..2.0).contains(&position.x) {
+                reached_top = true;
+                highest_past_crest = highest_past_crest.max(position.y);
+            }
+        }
+        assert!(reached_top, "the ball never climbed the ramp");
+        // Going over the crest fast, it leaves the floor for a moment, as a real ball would.
+        assert!(
+            highest_past_crest > top + BALL_RADIUS + 0.03,
+            "no lift-off at the crest: highest {highest_past_crest}, resting {}",
+            top + BALL_RADIUS
         );
     }
 }

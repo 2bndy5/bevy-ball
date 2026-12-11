@@ -76,8 +76,9 @@ pub fn run() {
             })
             .set(asset_plugin),
     )
-    // Avian's physics; it steps in Bevy's fixed-timestep schedules.
-    .add_plugins(PhysicsPlugins::default())
+    // Avian's physics; it steps in Bevy's fixed-timestep schedules. The hooks smooth the seams
+    // between floor blocks for rolling balls (see `BallContactHooks`).
+    .add_plugins(PhysicsPlugins::default().with_collision_hooks::<ball::BallContactHooks>())
     .add_plugins((
         LevelPlugin,
         save::SavePlugin,
