@@ -13,14 +13,55 @@ Levels are made in [TrenchBroom] with bevy-ball's own entity types, and loaded w
 This is a learning project: the code is commented to explain *why* things are done the Bevy way
 (schedules, states, observers, Avian's fixed timestep, asset loading).
 
+## Playing
+
+The game opens on a menu. Pick or create a **profile** first (type a name, or use Quick add);
+each profile keeps its own stars and best times. **Level select** shows every level (all are
+open) with your stars and best time; **Stats** shows each profile's stars, bests and every
+level's top ten.
+
+Each level has three **stars**: one for finishing with enough coins (the level's coin goal),
+one for finishing with enough time left, and one for a harder time goal. Stars stack across
+runs: earn the coin star one run and the time stars another. A level keeps a **top ten** of
+wins across all profiles, ranked by stars, then time left, then coins. Only wins are recorded;
+quitting a run (Esc) records nothing.
+
 ## Controls
 
-| Action           | Keyboard          | Gamepad      |
-|------------------|-------------------|--------------|
-| Tilt             | W A S D / arrows  | Left stick   |
-| Turn the camera  | Q / E             | Right stick  |
-| Next level       | Enter             | South (A)    |
-| Retry            | R                 | East (B)     |
+While playing:
+
+| Action           | Keyboard          | Gamepad          |
+|------------------|-------------------|------------------|
+| Tilt             | W A S D / arrows  | Left stick       |
+| Turn the camera  | Q / E             | Right stick      |
+| Quit to the menu | Esc               | Start / Select   |
+
+On the results screen, Enter (gamepad South) presses the highlighted button: Next after a win,
+Retry after a fall or time-up. R (East) retries and Esc (Start / Select) opens the menu.
+
+In menus:
+
+| Action                   | Keyboard            | Gamepad                    |
+|--------------------------|---------------------|----------------------------|
+| Move between buttons     | Arrows              | D-pad / left stick         |
+| Press a button           | Enter / Space       | South (A)                  |
+| Back                     | Esc                 | East (B)                   |
+| Previous / next profile (Stats) | Q / E        | Left / right shoulder      |
+
+The mouse (or a tap) works on every button too.
+
+## Saves
+
+Profiles, stars and top tens are saved as [RON] text:
+
+- **Desktop:** `save.ron` in the app's data folder (for example
+  `%APPDATA%\bevy-ball\data\save.ron` on Windows, `~/.local/share/bevy-ball/save.ron` on
+  Linux). Set `BEVY_BALL_SAVE=<file>` to use another file.
+- **Web:** the browser's local storage for the page (key `bevy-ball/save`).
+
+If the save can't be read, the game starts fresh, keeps the old data as `save.ron.bad` (or
+`.bad.1`, …) and says so on the profiles screen. Saves from a newer version of the game are left
+untouched.
 
 ## Development
 
@@ -53,7 +94,10 @@ Development switches (desktop only):
 
 | Environment variable           | Effect                                                     |
 |--------------------------------|------------------------------------------------------------|
-| `BEVY_BALL_DEV_LEVEL=3`        | Start at level 3 of "original".                             |
+| `BEVY_BALL_DEV_LEVEL=3`        | Skip the menu and play level 3 of "original".               |
+| `BEVY_BALL_DEV_SCREEN=stats`   | Open the menu on a screen: `levels`, `profiles` or `stats`. |
+| `BEVY_BALL_WINDOW=1280x400`    | Set the window size (e.g. to check a short window).          |
+| `BEVY_BALL_SAVE=test.ron`      | Use this save file instead of the usual one.                 |
 | `BEVY_BALL_DEV_TILT=0,1`       | Hold player 0's tilt at `x,y` (here: full forward).         |
 | `BEVY_BALL_SCREENSHOT=shot.png`| Save a screenshot after 5 s (`BEVY_BALL_SCREENSHOT_AFTER`) and quit. |
 
@@ -66,7 +110,9 @@ open a level in TrenchBroom (pick the **bevy-ball** game and point its game path
 - **Scale:** 64 map units = 1 metre. The ball's radius is 0.25 m (16 units).
 - **Textures:** `floor`, `wall`, `goal`, and `trigger` (invisible in game).
 - **Entities** (all with properties shown in TrenchBroom):
-  - `worldspawn`: the level's geometry, `title`, `time_limit` (seconds) and `coins_required`.
+  - `worldspawn`: the level's geometry, `title`, `time_limit` (seconds), `coins_required`,
+    and the star goals: `star_coins` (coins for the coin star), `star_time` (seconds left for
+    the time star) and `star_time_hard` (seconds left for the harder time star).
   - `ball_start`: where the ball starts; its angle is the direction the camera first faces.
   - `coin`: worth `value` coins (default 1).
   - `goal`: a brush entity; rolling into it wins once enough coins are collected.
@@ -75,7 +121,9 @@ open a level in TrenchBroom (pick the **bevy-ball** game and point its game path
 
 The first levels were written as nushell scripts (`tools/levels/`, using `tools/brush.nu`); edit
 either the script (then `nur levels`) or the `.map` in TrenchBroom, but not both. `nur test`
-checks every level in a set: one `ball_start`, a goal, enough coins, and well-formed brushes.
+checks every level in a set: one `ball_start`, a goal, enough coins, well-formed brushes, and
+star goals that can be met (`coins_required` < `star_coins` ≤ the coins in the level, and
+0 < `star_time` < `star_time_hard` < `time_limit`).
 
 ## License
 
@@ -96,3 +144,4 @@ any additional terms or conditions.
 [bevy_trenchbroom]: https://github.com/Noxmore/bevy_trenchbroom
 [nushell]: https://www.nushell.sh
 [mise]: https://mise.jdx.dev
+[RON]: https://github.com/ron-rs/ron

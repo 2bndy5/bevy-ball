@@ -23,6 +23,8 @@ Format: `- [ ] **area**: problem — where — (found in)`.
 
 ## Done
 
+- [x] **ui**: `·` (and the planned ★) rendered as boxes: Bevy's built-in font is ASCII-only, so UI
+  text now is too — fixed in 7689644 (found by M4 task 5 screenshots)
 - [x] **hud**: clock, coins and title clear between attempts — fixed in 4f09c4d (M4 task 4)
 - [x] **camera**: new cameras start at their computed pose — fixed in 4f09c4d (M4 task 4)
 - [x] **loading**: a level set that fails to load shows an on-screen message — fixed in 4f09c4d (M4 task 4)
