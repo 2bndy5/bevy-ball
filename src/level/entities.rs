@@ -51,6 +51,17 @@ impl Default for Worldspawn {
     }
 }
 
+impl Worldspawn {
+    /// The level's three star goals.
+    pub fn star_goals(&self) -> crate::progress::StarGoals {
+        crate::progress::StarGoals {
+            coins: self.star_coins,
+            time: self.star_time,
+            time_hard: self.star_time_hard,
+        }
+    }
+}
+
 /// Where the ball starts. Its angle sets which way the camera initially faces.
 #[point_class(base(Transform), color(255 255 0), size(-8 -8 -8, 8 8 8))]
 #[derive(Debug, Clone, Default)]
@@ -84,3 +95,27 @@ impl Default for Coin {
 #[solid_class(hooks(SceneHooks::new().convex_collider().with(Sensor)))]
 #[derive(Debug, Clone, Default)]
 pub struct FallZone;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::progress::StarGoals;
+
+    #[test]
+    fn worldspawn_gives_its_star_goals() {
+        let level = Worldspawn {
+            star_coins: 4,
+            star_time: 20.0,
+            star_time_hard: 30.0,
+            ..default()
+        };
+        assert_eq!(
+            level.star_goals(),
+            StarGoals {
+                coins: 4,
+                time: 20.0,
+                time_hard: 30.0
+            }
+        );
+    }
+}

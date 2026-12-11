@@ -14,6 +14,7 @@ pub mod hud;
 pub mod input;
 pub mod level;
 pub mod minigames;
+pub mod progress;
 pub mod state;
 pub mod tilt;
 
