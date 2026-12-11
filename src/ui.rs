@@ -36,13 +36,19 @@ pub struct DefaultFocus;
 
 /// Text in the UI's style.
 pub fn label(text: impl Into<String>, size: f32) -> impl Bundle {
+    coloured_label(text, size, TEXT)
+}
+
+/// [`label`] in another colour. (A bundle can't hold two `TextColor`s, so adding one next to a
+/// `label` would panic.)
+pub fn coloured_label(text: impl Into<String>, size: f32, colour: Color) -> impl Bundle {
     (
         Text::new(text),
         TextFont {
             font_size: size.into(),
             ..default()
         },
-        TextColor(TEXT),
+        TextColor(colour),
         // A dark shadow keeps text readable over the bright floor.
         TextShadow::default(),
     )

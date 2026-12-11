@@ -9,10 +9,13 @@ use bevy::prelude::*;
 use crate::{
     menu::BackToMenu,
     minigames::original::{
-        FailReason, LevelTitle, NextLevel, OriginalPhase, Outcome, RetryLevel, Run,
+        FailReason, LastWin, LevelTitle, NextLevel, OriginalPhase, Outcome, RetryLevel, Run,
+        record_win_once,
     },
+    progress::star_count,
+    save::Save,
     state::MiniGame,
-    ui::{DefaultFocus, TEXT, button, label},
+    ui::{DefaultFocus, TEXT, button, coloured_label, label},
 };
 
 /// Seconds shown with one decimal, rounded *down* so "0.0" only shows when time is really up.
@@ -41,7 +44,11 @@ impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(OnEnter(MiniGame::Original), spawn_hud)
             .add_systems(Update, update_hud.run_if(in_state(MiniGame::Original)))
-            .add_systems(OnEnter(OriginalPhase::Results), spawn_results);
+            // After the win is recorded, so the panel can show its stars and top-ten place.
+            .add_systems(
+                OnEnter(OriginalPhase::Results),
+                spawn_results.after(record_win_once),
+            );
     }
 }
 
@@ -105,7 +112,7 @@ fn update_hud(
                 };
                 let run = &run.0;
                 text.0 = if run.goal_unlocked() {
-                    format!("Coins {}  ·  Goal open!", run.coins)
+                    format!("Coins {}  -  Goal open!", run.coins)
                 } else {
                     format!("Coins {} / {}", run.coins, run.coins_required)
                 };
@@ -116,7 +123,28 @@ fn update_hud(
 }
 
 /// A clickable button that triggers `event` (the same thing its keyboard shortcut does).
-fn spawn_results(run: Option<Res<Run>>, mut commands: Commands) {
+/// Gold for stars earned for the first time.
+const NEW_STAR: Color = Color::srgb(1.0, 0.82, 0.25);
+/// Dim for stars not earned, and for other people's top-ten rows next to yours.
+const DIM: Color = Color::srgba(0.95, 0.95, 0.95, 0.35);
+
+/// Text that keeps its size when space runs out (flexbox would otherwise squash it).
+fn fixed(text: impl Bundle) -> impl Bundle {
+    (
+        text,
+        Node {
+            flex_shrink: 0.0,
+            ..default()
+        },
+    )
+}
+
+fn spawn_results(
+    run: Option<Res<Run>>,
+    last_win: Option<Res<LastWin>>,
+    save: Res<Save>,
+    mut commands: Commands,
+) {
     let Some(outcome) = run.as_ref().and_then(|run| run.0.outcome().copied()) else {
         return;
     };
@@ -124,7 +152,7 @@ fn spawn_results(run: Option<Res<Run>>, mut commands: Commands) {
         Outcome::Won { time_left, coins } => (
             "Goal!".to_string(),
             format!(
-                "{} seconds to spare  ·  {coins} coins",
+                "{} seconds to spare  -  {coins} coins",
                 format_time(time_left)
             ),
         ),
@@ -132,6 +160,11 @@ fn spawn_results(run: Option<Res<Run>>, mut commands: Commands) {
         Outcome::Failed(FailReason::Fell) => ("Fell off!".to_string(), String::new()),
     };
     let won = matches!(outcome, Outcome::Won { .. });
+    let top_ten = last_win
+        .as_ref()
+        .and_then(|win| save.0.levels.get(&win.level_key))
+        .map(|level| level.top_ten.clone())
+        .unwrap_or_default();
 
     let panel = commands
         .spawn((
@@ -140,23 +173,92 @@ fn spawn_results(run: Option<Res<Run>>, mut commands: Commands) {
             Node {
                 width: percent(100),
                 height: percent(100),
+                // Without this the panel would grow to fit its contents in a short window
+                // (a flex item's minimum height defaults to its content height), and the
+                // top ten below could never shrink.
+                min_height: px(0),
                 flex_direction: FlexDirection::Column,
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
-                row_gap: px(16),
+                row_gap: px(12),
+                padding: UiRect::all(px(24)),
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.45)),
+            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.55)),
         ))
         .id();
     commands.entity(panel).with_children(|panel| {
-        panel.spawn(label(heading, 64.0));
+        panel.spawn(fixed(label(heading, 64.0)));
         if !detail.is_empty() {
-            panel.spawn(label(detail, 28.0));
+            panel.spawn(fixed(label(detail, 28.0)));
         }
+
+        if let Some(win) = &last_win {
+            let report = win.report;
+            // This run's stars: gold if new, white if earned before, dim if missed. (ASCII
+            // only: Bevy's built-in font has no star glyphs.)
+            panel
+                .spawn(Node {
+                    column_gap: px(12),
+                    align_items: AlignItems::Center,
+                    flex_shrink: 0.0,
+                    ..default()
+                })
+                .with_children(|row| {
+                    for (i, name) in ["coins", "time", "fast"].into_iter().enumerate() {
+                        let colour = if report.new_stars[i] {
+                            NEW_STAR
+                        } else if report.run_stars[i] {
+                            TEXT
+                        } else {
+                            DIM
+                        };
+                        let star = if report.run_stars[i] { "[*]" } else { "[ ]" };
+                        row.spawn(coloured_label(format!("{star} {name}"), 28.0, colour));
+                    }
+                    row.spawn(label(
+                        format!("   {} / 3 on this level", star_count(report.level_stars)),
+                        22.0,
+                    ));
+                });
+
+            // The top ten. This box is the one thing allowed to shrink: in a short window its
+            // rows are cut off from the bottom (`Overflow::clip_y`) instead of squashing the
+            // heading or pushing the buttons off screen.
+            panel
+                .spawn(Node {
+                    flex_direction: FlexDirection::Column,
+                    flex_shrink: 1.0,
+                    min_height: px(0),
+                    overflow: Overflow::clip_y(),
+                    row_gap: px(4),
+                    ..default()
+                })
+                .with_children(|list| {
+                    list.spawn(fixed(label("Top ten", 24.0)));
+                    for (i, entry) in top_ten.iter().enumerate() {
+                        let mine = report.rank == Some(i);
+                        let row = format!(
+                            "{:>2}. {:<12} {}* {:>5} s  {} coins",
+                            i + 1,
+                            entry.profile,
+                            entry.stars,
+                            format_time(entry.time_left),
+                            entry.coins
+                        );
+                        list.spawn(fixed(coloured_label(
+                            row,
+                            22.0,
+                            if mine { NEW_STAR } else { TEXT },
+                        )));
+                    }
+                });
+        }
+
         panel
             .spawn(Node {
                 column_gap: px(16),
+                flex_shrink: 0.0,
                 ..default()
             })
             .with_children(|buttons| {
