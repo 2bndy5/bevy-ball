@@ -42,8 +42,14 @@ Format: `- [ ] **area**: problem — where — (found in)`.
   a win with no profile (dev switch) gives no "not saved" hint; the name box has no focus
   highlight — `src/menu/level_select.rs`, `src/hud.rs`, `src/ui.rs` `show_focus` — (M4 review)
 - [ ] **input**: two synthetic arrow presses were dropped in the browser pass (right after
-  returning from a run; two presses in one burst); check with a real keyboard, and do a
-  gamepad-only pass (not verified in M4) — `src/ui.rs` `navigate` — (M4 task 8)
+  returning from a run; two presses in one burst); check with a real keyboard — `src/ui.rs`
+  `navigate` — (M4 task 8). Gamepad pass done by the owner via Steam (XInput): works.
+- [ ] **input**: camera turning reads the right stick raw (tilt has a deadzone, yaw doesn't), so
+  an off-centre stick turns the camera forever — seen with a PS5 pad over Bluetooth as a
+  DirectInput device; give yaw the same deadzone — `src/input.rs` (yaw_rate) — (M4 owner test)
+- [ ] **input**: a PS5 pad over Bluetooth (DirectInput, no Steam) has wrong button mappings via
+  gilrs' SDL mapping; XInput (Steam) is fine. Check for a newer gilrs/SDL mapping or document
+  Steam Input as the workaround — (M4 owner test)
 
 ## Done
 
