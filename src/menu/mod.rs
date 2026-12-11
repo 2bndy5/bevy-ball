@@ -6,6 +6,8 @@
 //! turn those into state changes, so the same event works from a button, a key, or a test.
 use bevy::prelude::*;
 
+mod profiles;
+
 use crate::{
     level::CurrentLevel,
     minigames::MiniGameKind,
@@ -44,9 +46,9 @@ impl Plugin for MenuPlugin {
                 (spawn_camera(AppState::Menu), choose_screen),
             )
             .add_systems(OnEnter(MenuScreen::LevelSelect), spawn_level_select)
-            .add_systems(OnEnter(MenuScreen::Profiles), spawn_profiles)
             .add_systems(OnEnter(MenuScreen::Stats), spawn_stats)
             .add_systems(Update, menu_back.run_if(in_state(AppState::Menu)));
+        profiles::build(app);
     }
 }
 
@@ -125,7 +127,7 @@ pub fn screen_root(screen: MenuScreen) -> impl Bundle {
     )
 }
 
-// Placeholder screens; tasks 6 and 7 of the milestone 4 plan replace them.
+// Placeholder screens; task 7 of the milestone 4 plan replaces them.
 
 fn spawn_level_select(mut commands: Commands) {
     commands.spawn((
@@ -141,16 +143,6 @@ fn spawn_level_select(mut commands: Commands) {
             ),
             button("Profiles", ShowScreen(MenuScreen::Profiles)),
             button("Stats", ShowScreen(MenuScreen::Stats)),
-        ],
-    ));
-}
-
-fn spawn_profiles(mut commands: Commands) {
-    commands.spawn((
-        screen_root(MenuScreen::Profiles),
-        children![
-            label("Profiles", 48.0),
-            button("Back", ShowScreen(MenuScreen::LevelSelect)),
         ],
     ));
 }
@@ -183,7 +175,7 @@ mod tests {
         state::{AppState, MiniGame},
     };
 
-    fn app(active_profile: Option<&str>) -> App {
+    pub(super) fn app(active_profile: Option<&str>) -> App {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, StatesPlugin, GamePlugin))
             // No physics in tests; register the contact messages it would send.

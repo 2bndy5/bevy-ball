@@ -18,7 +18,7 @@ use bevy::{
     math::CompassOctant,
     prelude::*,
     ui::auto_directional_navigation::{AutoDirectionalNavigation, AutoDirectionalNavigator},
-    ui_widgets::{Activate, Button, observe},
+    ui_widgets::{Activate, Button, TextInput, observe},
 };
 
 /// Text colour used across the UI.
@@ -55,7 +55,10 @@ pub fn coloured_label(text: impl Into<String>, size: f32, colour: Color) -> impl
 }
 
 /// A button that triggers `event` when activated (click, tap, Enter, or gamepad South).
-pub fn button(text: &str, event: impl Event<Trigger<'static>: Default> + Copy) -> impl Bundle {
+pub fn button(
+    text: impl Into<String>,
+    event: impl Event<Trigger<'static>: Default> + Copy,
+) -> impl Bundle {
     (
         Button,
         Focusable,
@@ -67,7 +70,7 @@ pub fn button(text: &str, event: impl Event<Trigger<'static>: Default> + Copy) -
             ..default()
         },
         BackgroundColor(BUTTON_IDLE),
-        children![label(text.to_string(), 26.0)],
+        children![label(text, 26.0)],
         // `observe` adds an *entity* observer: it runs only when this button is activated.
         // (A bare `Observer` component here would instead turn the button itself into a global
         // observer of every activation.)
@@ -120,11 +123,22 @@ pub fn keep_focus(
 fn navigate(
     keys: Option<Res<ButtonInput<KeyCode>>>,
     gamepads: Query<&Gamepad>,
+    text_inputs: Query<(), With<TextInput>>,
     mut navigator: AutoDirectionalNavigator,
     mut visible: ResMut<InputFocusVisible>,
     mut stick_was: Local<Option<CompassOctant>>,
 ) {
-    let key = |code: KeyCode| keys.as_ref().is_some_and(|keys| keys.just_pressed(code));
+    // In a text box, Left/Right move the text cursor, not focus.
+    // (The navigator holds the focus resource mutably, so read it through the navigator.)
+    let typing = navigator
+        .manual_directional_navigation
+        .focus
+        .get()
+        .is_some_and(|entity| text_inputs.contains(entity));
+    let key = |code: KeyCode| {
+        let sideways = matches!(code, KeyCode::ArrowLeft | KeyCode::ArrowRight);
+        !(typing && sideways) && keys.as_ref().is_some_and(|keys| keys.just_pressed(code))
+    };
     let pad = |button: GamepadButton| gamepads.iter().any(|pad| pad.just_pressed(button));
     // The stick counts once each time it's pushed past halfway, not every frame it's held.
     let stick = gamepads
