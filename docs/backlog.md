@@ -27,9 +27,6 @@ Format: `- [ ] **area**: problem — where — (found in)`.
   hub, so confirm the intended target) — `src/menu/mod.rs` `menu_back` — (M4 review)
 - [ ] **menu**: Esc / East can't cancel a pending profile delete when no profile is active;
   Back should cancel the prompt first — `src/menu/profiles.rs` — (M4 review)
-- [ ] **layout**: menu screens don't clip in short windows (Stats with a top ten open, Profiles
-  with many profiles): reuse the results panel's `min_height: 0` + `clip_y` — matters for
-  phones (M6) — `src/menu/mod.rs` `screen_root` — (M4 review)
 - [ ] **stars**: a level without star keys awards all three stars on any win (missing goals
   read as 0); skip or warn when goals are missing — `src/minigames/original/mod.rs`
   `record_win_once` — (M4 review)
@@ -44,14 +41,23 @@ Format: `- [ ] **area**: problem — where — (found in)`.
 - [ ] **input**: two synthetic arrow presses were dropped in the browser pass (right after
   returning from a run; two presses in one burst); check with a real keyboard — `src/ui.rs`
   `navigate` — (M4 task 8). Gamepad pass done by the owner via Steam (XInput): works.
-- [ ] **input**: camera turning reads the right stick raw (tilt has a deadzone, yaw doesn't), so
-  an off-centre stick turns the camera forever — seen with a PS5 pad over Bluetooth as a
-  DirectInput device; give yaw the same deadzone — `src/input.rs` (yaw_rate) — (M4 owner test)
+- [ ] **phone**: owner check on Android (Firefox and Chrome, from the Pages site): the sign of
+  each tilt axis, sensitivity (`sensor_full_tilt`), camera follow (`CameraFollow`), that
+  starting a level goes fullscreen and locks landscape (unverified: the dev browser never
+  settled the request), and that the screen stays on — (M5 task 6)
+- [ ] **layout**: list rows clipped off a short screen (profiles past the 7th on a phone) can
+  still get keyboard/gamepad focus while invisible; scroll the focused row into view —
+  `src/menu/profiles.rs` — (M5 task 5)
 - [ ] **input**: a PS5 pad over Bluetooth (DirectInput, no Steam) has wrong button mappings via
   gilrs' SDL mapping; XInput (Steam) is fine. Check for a newer gilrs/SDL mapping or document
   Steam Input as the workaround — (M4 owner test)
 
 ## Done
+
+- [x] **layout**: menu screens fit short windows and phones (`UiScale` plus clipped lists) —
+  fixed in 1e9aacd (M4 review)
+- [x] **input**: the right stick (camera turn) has the same deadzone as tilt — fixed in 2c60a4e
+  (M4 owner test)
 
 - [x] **ui**: `·` (and the planned ★) rendered as boxes: Bevy's built-in font is ASCII-only, so UI
   text now is too — fixed in 7689644 (found by M4 task 5 screenshots)
