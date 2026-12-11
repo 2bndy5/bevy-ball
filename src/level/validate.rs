@@ -61,6 +61,44 @@ fn check_brush(brush: &Brush, context: &str) {
     }
 }
 
+/// Checks a level's three star goals can be earned, and that they're in a sensible order.
+///
+/// The coin star must ask for more than `coins_required` (that's just the minimum to open the
+/// goal), and the hard time star must ask for more time left than the easy one.
+fn check_star_goals(
+    coins_required: u32,
+    coins_available: u32,
+    time_limit: f32,
+    star_coins: u32,
+    star_time: f32,
+    star_time_hard: f32,
+) -> Result<(), String> {
+    if star_coins <= coins_required {
+        return Err(format!(
+            "star_coins ({star_coins}) must be more than coins_required ({coins_required})"
+        ));
+    }
+    if star_coins > coins_available {
+        return Err(format!(
+            "star_coins ({star_coins}) is more than the {coins_available} coins in the level"
+        ));
+    }
+    if star_time <= 0.0 {
+        return Err(format!("star_time ({star_time}) must be positive"));
+    }
+    if star_time_hard <= star_time {
+        return Err(format!(
+            "star_time_hard ({star_time_hard}) must be more than star_time ({star_time})"
+        ));
+    }
+    if star_time_hard >= time_limit {
+        return Err(format!(
+            "star_time_hard ({star_time_hard}) must be less than time_limit ({time_limit})"
+        ));
+    }
+    Ok(())
+}
+
 fn check_level(map: &QuakeMap, context: &str) {
     let count = |name: &str| map.entities.iter().filter(|e| classname(e) == name).count();
     assert_eq!(count("worldspawn"), 1, "{context}: worldspawn");
@@ -94,12 +132,29 @@ fn check_level(map: &QuakeMap, context: &str) {
         coins_required <= coins_available,
         "{context}: needs {coins_required} coins but only {coins_available} exist"
     );
-    assert!(
-        property(worldspawn, "time_limit")
-            .map(|v| v.parse::<f32>().expect("time_limit is a number") > 0.0)
-            .unwrap_or(true),
-        "{context}: time_limit must be positive"
-    );
+    let time_limit: f32 = property(worldspawn, "time_limit")
+        .map(|v| v.parse().expect("time_limit is a number"))
+        .unwrap_or(60.0);
+    assert!(time_limit > 0.0, "{context}: time_limit must be positive");
+    // A missing star key reads as 0, which fails the check: every level needs all three.
+    let number = |key: &str| -> f32 {
+        property(worldspawn, key)
+            .map(|v| {
+                v.parse()
+                    .unwrap_or_else(|_| panic!("{context}: {key} is a number"))
+            })
+            .unwrap_or(0.0)
+    };
+    if let Err(problem) = check_star_goals(
+        coins_required,
+        coins_available,
+        time_limit,
+        number("star_coins") as u32,
+        number("star_time"),
+        number("star_time_hard"),
+    ) {
+        panic!("{context}: {problem}");
+    }
 
     for (e, entity) in map.entities.iter().enumerate() {
         for (b, brush) in entity.brushes.iter().enumerate() {
@@ -126,4 +181,29 @@ fn every_shipped_level_is_valid() {
             check_level(&map, &path.display().to_string());
         }
     }
+}
+
+#[test]
+fn star_goals_must_be_achievable_and_ordered() {
+    assert!(check_star_goals(2, 3, 60.0, 3, 20.0, 35.0).is_ok());
+    assert!(
+        check_star_goals(2, 3, 60.0, 2, 20.0, 35.0).is_err(),
+        "coin star must exceed coins_required"
+    );
+    assert!(
+        check_star_goals(2, 3, 60.0, 4, 20.0, 35.0).is_err(),
+        "coin star above available coins"
+    );
+    assert!(
+        check_star_goals(2, 3, 60.0, 3, 0.0, 35.0).is_err(),
+        "time star must be positive"
+    );
+    assert!(
+        check_star_goals(2, 3, 60.0, 3, 35.0, 20.0).is_err(),
+        "hard time star must be harder"
+    );
+    assert!(
+        check_star_goals(2, 3, 60.0, 3, 20.0, 60.0).is_err(),
+        "hard star must be below time_limit"
+    );
 }

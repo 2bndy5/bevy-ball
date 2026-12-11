@@ -8,6 +8,9 @@ map [
         title: "First Roll"
         time_limit: 60
         coins_required: 2
+        star_coins: 3
+        star_time: 48
+        star_time_hard: 53
     } [
         (box [0 -128 -16] [640 128 0] floor)       # floor: 10 m long, 4 m wide
         (box [0 -144 -16] [640 -128 16] wall)      # right wall (low, 0.25 m)
@@ -22,5 +25,5 @@ map [
     # the goal means falling off.
     (entity goal {} [(box [576 -48 0] [624 48 48] goal)])
     # Far below the level: touching it means the ball fell off.
-    (entity fall_zone {} [(box [-2048 -2048 -576] [2688 2048 -512] trigger)])
+    (entity fall_zone {} [(box [-2048 -2048 -128] [2688 2048 -64] trigger)])
 ]

@@ -258,9 +258,14 @@ fn dress_coin(add: On<Add<Coin>>, assets: Option<Res<CoinAssets>>, mut commands:
 /// Once the level's colliders exist, record its lowest solid point.
 fn measure_level(
     ready: On<SceneCollidersReady>,
+    level_roots: Query<(), With<LevelRoot>>,
     colliders: Query<(&Collider, &GlobalTransform), Without<Sensor>>,
     mut commands: Commands,
 ) {
+    // Other scenes (a menu backdrop, say) may have colliders too; only levels set the bounds.
+    if !level_roots.contains(ready.scene_root_entity) {
+        return;
+    }
     let lowest = lowest_point(ready.collider_entities.iter().filter_map(|&entity| {
         let (collider, transform) = colliders.get(entity).ok()?;
         let (_, rotation, translation) = transform.to_scale_rotation_translation();
@@ -275,6 +280,31 @@ fn measure_level(
 mod tests {
     use super::*;
     use crate::minigames::MiniGameKind;
+
+    /// Measures a scene whose root is (or isn't) a level, with one 1 m box at y = 0.
+    fn measure(is_level: bool) -> Option<LevelBounds> {
+        let mut world = World::new();
+        world.add_observer(measure_level);
+        let root = world.spawn_empty().id();
+        if is_level {
+            world.entity_mut(root).insert(LevelRoot);
+        }
+        let floor = world
+            .spawn((Collider::cuboid(1.0, 1.0, 1.0), GlobalTransform::default()))
+            .id();
+        world.trigger(SceneCollidersReady {
+            scene_root_entity: root,
+            collider_entities: vec![floor],
+        });
+        world.flush();
+        world.get_resource::<LevelBounds>().copied()
+    }
+
+    #[test]
+    fn measure_level_ignores_non_level_scenes() {
+        assert_eq!(measure(true), Some(LevelBounds { min_y: -0.5 }));
+        assert_eq!(measure(false), None, "a non-level scene set LevelBounds");
+    }
 
     #[test]
     fn asset_paths() {

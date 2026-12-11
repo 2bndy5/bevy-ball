@@ -30,6 +30,12 @@ pub struct Worldspawn {
     pub time_limit: f32,
     /// Coins needed before the goal opens.
     pub coins_required: u32,
+    /// Star goal: collect at least this many coins (counting each coin's value).
+    pub star_coins: u32,
+    /// Star goal: finish with at least this many seconds left (the easier time star).
+    pub star_time: f32,
+    /// Star goal: finish with at least this many seconds left (the harder time star).
+    pub star_time_hard: f32,
 }
 
 impl Default for Worldspawn {
@@ -38,6 +44,9 @@ impl Default for Worldspawn {
             title: String::new(),
             time_limit: 60.0,
             coins_required: 0,
+            star_coins: 0,
+            star_time: 0.0,
+            star_time_hard: 0.0,
         }
     }
 }

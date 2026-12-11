@@ -8,6 +8,9 @@ map [
         title: "Corner"
         time_limit: 60
         coins_required: 3
+        star_coins: 4
+        star_time: 29
+        star_time_hard: 43
     } [
         # First leg and the corner.
         (box [0 -128 -16] [896 128 0] floor)
@@ -23,7 +26,9 @@ map [
     (entity coin { origin: "320 0 16" })
     (entity coin { origin: "768 0 16" })
     (entity coin { origin: "768 416 16" })
+    # A fourth coin in the corner's outer dead end, for the coin star.
+    (entity coin { origin: "864 -96 16" })
     # The second leg's end is open: overshoot the goal and you fall.
     (entity goal {} [(box [720 640 0] [816 704 48] goal)])
-    (entity fall_zone {} [(box [-2048 -2048 -576] [3072 2048 -512] trigger)])
+    (entity fall_zone {} [(box [-2048 -2048 -128] [3072 2048 -64] trigger)])
 ]

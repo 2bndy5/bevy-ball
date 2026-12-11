@@ -8,6 +8,9 @@ map [
         title: "Ramp Up"
         time_limit: 60
         coins_required: 3
+        star_coins: 4
+        star_time: 35
+        star_time_hard: 46
     } [
         # Lower floor, walled except where the ramp leaves it.
         (box [0 -160 -16] [448 160 0] floor)
@@ -27,6 +30,8 @@ map [
     (entity coin { origin: "256 -128 16" })
     (entity coin { origin: "256 128 16" })
     (entity coin { origin: "608 0 40" })
+    # A fourth coin off to the side of the upper platform, for the coin star.
+    (entity coin { origin: "850 100 64" })
     (entity goal {} [(box [992 -48 48] [1056 48 96] goal)])
-    (entity fall_zone {} [(box [-2048 -2048 -576] [3072 2048 -512] trigger)])
+    (entity fall_zone {} [(box [-2048 -2048 -128] [3072 2048 -64] trigger)])
 ]
