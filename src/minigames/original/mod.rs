@@ -14,6 +14,7 @@ use bevy_trenchbroom::physics::SceneCollidersReady;
 use crate::{
     ball::Ball,
     camera::PlayerCamera,
+    input::CalibrationCountdown,
     level::{
         Coin, CurrentLevel, FallZone, Goal, LevelBounds, LevelRoot, LevelSet, LevelSets,
         Worldspawn, despawn_level, spawn_level,
@@ -95,7 +96,8 @@ impl Plugin for OriginalPlugin {
                 (
                     handle_contacts,
                     check_fell_below,
-                    tick_clock,
+                    // The grace period before calibrating costs no time.
+                    tick_clock.run_if(not(resource_exists::<CalibrationCountdown>)),
                     finish_when_over,
                 )
                     .chain()
@@ -112,6 +114,8 @@ impl Plugin for OriginalPlugin {
                     results_input.run_if(in_state(OriginalPhase::Results)),
                 ),
             )
+            .add_systems(Update, pause_physics_while_calibrating)
+            .add_systems(Update, note_time_limit.run_if(resource_added::<Run>))
             .add_systems(OnEnter(OriginalPhase::Results), record_win_once)
             .add_systems(OnExit(MiniGame::Original), leave_original);
     }
@@ -234,6 +238,24 @@ fn tick_clock(time: Res<Time>, run: Option<ResMut<Run>>) {
     }
 }
 
+/// Freezes the physics (so the ball) while players settle their phones before calibrating,
+/// and lets it go again after. Avian steps the world with its own clock, `Time<Physics>`,
+/// which can be paused on its own while the rest of the game (the countdown, the UI) runs.
+fn pause_physics_while_calibrating(
+    countdown: Option<Res<CalibrationCountdown>>,
+    time: Option<ResMut<Time<Physics>>>,
+) {
+    let Some(mut time) = time else {
+        return;
+    };
+    let calibrating = countdown.is_some();
+    if calibrating && !time.is_paused() {
+        time.pause();
+    } else if !calibrating && time.is_paused() {
+        time.unpause();
+    }
+}
+
 fn finish_when_over(run: Option<Res<Run>>, mut next_phase: ResMut<NextState<OriginalPhase>>) {
     if let Some(outcome) = run.as_ref().and_then(|run| run.0.outcome()) {
         info!("Attempt over: {outcome:?}");
@@ -250,6 +272,45 @@ fn show_goal_lock(run: Res<Run>, mut beacons: Query<&mut PointLight, With<GoalBe
     };
     for mut light in &mut beacons {
         light.color = color;
+    }
+}
+
+/// The save key of the level being played (see [`level_key`]), once its set has loaded.
+fn current_level_key(
+    current: Option<&CurrentLevel>,
+    sets: Option<&LevelSets>,
+    set_assets: Option<&Assets<LevelSet>>,
+) -> Option<String> {
+    let (current, sets, set_assets) = (current?, sets?, set_assets?);
+    let file = set_assets
+        .get(sets.0.get(&current.mini_game)?)?
+        .levels
+        .get(current.index)?;
+    Some(level_key(current.mini_game, file))
+}
+
+/// When an attempt starts, remembers the level's time limit in the save, so its records can
+/// show time taken. Mostly for saves made before limits were kept; wins note it too.
+fn note_time_limit(
+    run: Res<Run>,
+    current: Option<Res<CurrentLevel>>,
+    sets: Option<Res<LevelSets>>,
+    set_assets: Option<Res<Assets<LevelSet>>>,
+    save: Option<ResMut<Save>>,
+) {
+    let (Some(mut save), Some(key)) = (
+        save,
+        current_level_key(current.as_deref(), sets.as_deref(), set_assets.as_deref()),
+    ) else {
+        return;
+    };
+    // Only mark the save changed (which rewrites the file) when something was filled in.
+    if save
+        .bypass_change_detection()
+        .0
+        .note_time_limit(&key, run.0.time_limit)
+    {
+        save.set_changed();
     }
 }
 
@@ -273,28 +334,21 @@ pub fn record_win_once(
     if last_win.is_some() {
         return;
     }
-    let Some(Outcome::Won { time_left, coins }) = run.and_then(|run| run.0.outcome().copied())
-    else {
+    let Some(run) = run else { return };
+    let Some(&Outcome::Won { time_left, coins }) = run.0.outcome() else {
         return;
     };
     let Some(profile) = save.0.active_profile.clone() else {
         info!("Won, but no profile is active, so nothing was recorded");
         return;
     };
-    let (Some(current), Some(sets), Some(set_assets)) = (current, sets, set_assets) else {
-        return;
-    };
-    let Some(file) = sets
-        .0
-        .get(&current.mini_game)
-        .and_then(|handle| set_assets.get(handle))
-        .and_then(|set| set.levels.get(current.index))
+    let Some(key) = current_level_key(current.as_deref(), sets.as_deref(), set_assets.as_deref())
     else {
         return;
     };
-    let key = level_key(current.mini_game, file);
     let goals = goals.map(|goals| goals.0).unwrap_or_default();
     let report = save.0.record_win(&key, &profile, goals, time_left, coins);
+    save.0.note_time_limit(&key, run.0.time_limit);
     commands.insert_resource(LastWin {
         report,
         level_key: key,
@@ -357,6 +411,7 @@ fn leave_original(
     commands.remove_resource::<LevelTitle>();
     commands.remove_resource::<LevelGoals>();
     commands.remove_resource::<LastWin>();
+    commands.remove_resource::<CalibrationCountdown>();
 }
 
 /// Everything needed to swap the level being played.
@@ -443,12 +498,13 @@ fn next_level(
 
 #[cfg(test)]
 mod tests {
-    use avian3d::prelude::CollisionStart;
+    use avian3d::prelude::{CollisionStart, Physics, PhysicsTime};
     use bevy::state::app::StatesPlugin;
 
     use super::*;
     use crate::{
         ball::Ball,
+        input::CalibrationCountdown,
         level::{Coin, Goal},
         progress::StarGoals,
         save::Save,
@@ -614,6 +670,27 @@ mod tests {
     }
 
     #[test]
+    fn a_first_win_keeps_the_time_limit() {
+        let (mut app, ball) = app_recording(Some("Sam"));
+        win(&mut app, ball);
+        let level = &app.world().resource::<Save>().0.levels["original/a.map"];
+        // `app_recording` runs a 60-second level.
+        assert_eq!(level.time_limit, Some(60.0));
+    }
+
+    #[test]
+    fn starting_a_level_fills_in_old_saves_time_limit() {
+        let mut app = app_with_set(0);
+        let mut save = app.world_mut().resource_mut::<Save>();
+        save.0.add_profile("Sam").unwrap();
+        save.0.record_win("original/a.map", "Sam", GOALS, 20.0, 0);
+        app.insert_resource(Run(RunState::new(45.0, 0)));
+        app.update();
+        let level = &app.world().resource::<Save>().0.levels["original/a.map"];
+        assert_eq!(level.time_limit, Some(45.0));
+    }
+
+    #[test]
     fn losing_records_nothing() {
         let (mut app, ball) = app_recording(Some("Sam"));
         let zone = app.world_mut().spawn(FallZone).id();
@@ -668,6 +745,42 @@ mod tests {
             *app.world().resource::<State<OriginalPhase>>().get(),
             OriginalPhase::Results
         );
+    }
+
+    fn countdown() -> CalibrationCountdown {
+        CalibrationCountdown(Timer::from_seconds(4.0, TimerMode::Once))
+    }
+
+    #[test]
+    fn calibrating_stops_the_clock_and_the_physics() {
+        let (mut app, _) = app(0);
+        app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            std::time::Duration::from_millis(100),
+        ));
+        app.init_resource::<Time<Physics>>();
+        app.insert_resource(countdown());
+        for _ in 0..5 {
+            app.update();
+        }
+        assert_eq!(app.world().resource::<Run>().0.time_left, 60.0);
+        assert!(app.world().resource::<Time<Physics>>().is_paused());
+
+        app.world_mut().remove_resource::<CalibrationCountdown>();
+        app.update();
+        app.update();
+        assert!(app.world().resource::<Run>().0.time_left < 60.0);
+        assert!(!app.world().resource::<Time<Physics>>().is_paused());
+    }
+
+    #[test]
+    fn leaving_the_game_ends_calibration() {
+        let (mut app, _) = app(0);
+        app.insert_resource(countdown());
+        app.world_mut()
+            .resource_mut::<NextState<AppState>>()
+            .set(AppState::Menu);
+        app.update();
+        assert!(!app.world().contains_resource::<CalibrationCountdown>());
     }
 
     #[test]

@@ -10,7 +10,7 @@ use bevy::prelude::*;
 
 use super::{ShowScreen, screen_root};
 use crate::{
-    hud::format_time,
+    hud::format_elapsed,
     level::{LevelSet, LevelSets, display_name},
     minigames::MiniGameKind,
     progress::{level_key, star_count},
@@ -114,6 +114,10 @@ fn spawn(mut commands: Commands, save: Res<Save>, mut view: ResMut<StatsView>) {
                     flex_direction: FlexDirection::Column,
                     align_items: AlignItems::Center,
                     row_gap: px(6),
+                    // On a short screen the table is cut off at the bottom so Back stays on
+                    // screen (see the profiles list).
+                    min_height: px(0),
+                    overflow: Overflow::clip_y(),
                     ..default()
                 },
             ),
@@ -153,6 +157,9 @@ fn rebuild(
             .get(profile)
     };
 
+    let time_limit =
+        |kind: MiniGameKind, file: &str| save.0.levels.get(&level_key(kind, file))?.time_limit;
+
     let earned: u32 = levels
         .iter()
         .filter_map(|(kind, file)| record(*kind, file))
@@ -173,19 +180,20 @@ fn rebuild(
                 .0
                 .levels
                 .get(&level_key(*kind, file))
-                .map(|level| level.top_ten.clone())
+                .map(|level| (level.top_ten.clone(), level.time_limit))
                 .unwrap_or_default();
+            let (top_ten, time_limit) = top_ten;
             if top_ten.is_empty() {
                 content.spawn(label("Nobody has won this level yet.", 22.0));
             }
             for (i, entry) in top_ten.iter().enumerate() {
                 content.spawn(label(
                     format!(
-                        "{:>2}. {:<12} {}* {:>5} s  {} coins",
+                        "{:>2}. {:<12} {}* {:>7}  {} coins",
                         i + 1,
                         entry.profile,
                         entry.stars,
-                        format_time(entry.time_left),
+                        format_elapsed(time_limit, entry.time_left),
                         entry.coins
                     ),
                     22.0,
@@ -211,10 +219,10 @@ fn rebuild(
         for (i, (kind, file)) in levels.iter().enumerate() {
             let row = match record(*kind, file) {
                 Some(record) => format!(
-                    "{:<14} {:<9} {:>7} s  {:<5}",
+                    "{:<14} {:<9} {:>9}  {:<5}",
                     display_name(file),
                     stars_text(record.stars),
-                    format_time(record.best_time_left),
+                    format_elapsed(time_limit(*kind, file), record.best_time_left),
                     record.most_coins
                 ),
                 None => format!(
@@ -328,6 +336,32 @@ mod tests {
             "{}",
             text_of::<StatsTotal>(&mut app)
         );
+    }
+
+    #[test]
+    fn stats_show_time_taken() {
+        let mut app = super::super::tests::app_with_levels(&["a.map", "b.map"], &["Sam"]);
+        {
+            let mut save = app.world_mut().resource_mut::<Save>();
+            let key = level_key(crate::minigames::MiniGameKind::Original, "a.map");
+            save.0
+                .record_win(&key, "Sam", StarGoals::default(), 20.0, 0);
+            save.0.note_time_limit(&key, 60.0);
+        }
+        app.world_mut()
+            .resource_mut::<NextState<MenuScreen>>()
+            .set(MenuScreen::Stats);
+        app.update();
+        app.update();
+        let texts: Vec<String> = app
+            .world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .map(|text| text.0.clone())
+            .collect();
+        // 60 s allowed, 20 s left: 40 s taken.
+        assert!(texts.iter().any(|t| t.contains("40.0 s")), "{texts:?}");
+        assert!(!texts.iter().any(|t| t.contains("20.0 s")), "{texts:?}");
     }
 
     #[test]

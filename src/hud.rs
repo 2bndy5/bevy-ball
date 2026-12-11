@@ -7,6 +7,7 @@
 use bevy::prelude::*;
 
 use crate::{
+    input::{Calibrate, CalibrationCountdown, InputSource, Player, SetLevelNow},
     menu::BackToMenu,
     minigames::original::{
         FailReason, LastWin, LevelTitle, NextLevel, OriginalPhase, Outcome, RetryLevel, Run,
@@ -15,13 +16,22 @@ use crate::{
     progress::star_count,
     save::Save,
     state::MiniGame,
-    ui::{DefaultFocus, TEXT, button, coloured_label, label},
+    ui::{DefaultFocus, TEXT, button, coloured_label, label, tap_button},
 };
 
 /// Seconds shown with one decimal, rounded *down* so "0.0" only shows when time is really up.
 pub fn format_time(seconds: f32) -> String {
     let tenths = (seconds.max(0.0) * 10.0).floor() / 10.0;
     format!("{tenths:.1}")
+}
+
+/// A run's time taken (see [`crate::progress::LevelRecord::elapsed`]) for lists of records, or
+/// "-" when the level's time limit isn't known yet. Includes the unit ("15.0 s").
+pub fn format_elapsed(time_limit: Option<f32>, time_left: f32) -> String {
+    match time_limit {
+        Some(limit) => format!("{} s", format_time(limit - time_left)),
+        None => "-".to_string(),
+    }
 }
 
 /// Which piece of the HUD a text is, so one system can update them all.
@@ -31,6 +41,23 @@ enum HudField {
     Clock,
     Coins,
 }
+
+/// The HUD's Menu button: leaves the run, like Esc (for touch screens, which have no Esc).
+#[derive(Component, Debug)]
+pub struct HudMenuButton;
+
+/// The HUD's Calibrate button: makes the phone's current pose count as level. Only shown to
+/// motion (phone) players.
+#[derive(Component, Debug)]
+pub struct HudCalibrateButton;
+
+/// The "hold the phone the way you'll play" prompt shown during a [`CalibrationCountdown`].
+#[derive(Component, Debug)]
+struct CalibrationPrompt;
+
+/// The prompt's text, which counts the seconds down.
+#[derive(Component, Debug)]
+struct CalibrationPromptText;
 
 /// Below this many seconds the clock turns red.
 const HURRY_SECONDS: f32 = 10.0;
@@ -43,7 +70,11 @@ pub struct HudPlugin;
 impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(OnEnter(MiniGame::Original), spawn_hud)
-            .add_systems(Update, update_hud.run_if(in_state(MiniGame::Original)))
+            .add_systems(
+                Update,
+                (update_hud, show_calibrate, show_calibration_prompt)
+                    .run_if(in_state(MiniGame::Original)),
+            )
             // After the win is recorded, so the panel can show its stars and top-ten place.
             .add_systems(
                 OnEnter(OriginalPhase::Results),
@@ -67,9 +98,108 @@ fn spawn_hud(mut commands: Commands) {
         children![
             (HudField::Title, label("", 28.0)),
             (HudField::Clock, label("", 40.0)),
-            (HudField::Coins, label("", 28.0)),
+            (
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::End,
+                    row_gap: px(12),
+                    ..default()
+                },
+                children![
+                    (HudField::Coins, label("", 28.0)),
+                    (
+                        Node {
+                            column_gap: px(12),
+                            ..default()
+                        },
+                        children![
+                            // Tap-only (see `tap_button`): a gamepad's South must not quit.
+                            (tap_button("Calibrate", Calibrate), HudCalibrateButton),
+                            (tap_button("Menu", BackToMenu), HudMenuButton),
+                        ],
+                    ),
+                ],
+            ),
         ],
     ));
+
+    // The calibration prompt: a box across the middle of the screen, hidden until a
+    // `CalibrationCountdown` starts. `PositionType::Absolute` takes it out of the HUD's row
+    // layout, placing it by `top`/`left`/`right` instead.
+    commands.spawn((
+        Name::new("Calibration prompt"),
+        DespawnOnExit(MiniGame::Original),
+        CalibrationPrompt,
+        Node {
+            display: Display::None,
+            position_type: PositionType::Absolute,
+            top: percent(30),
+            left: px(0),
+            right: px(0),
+            justify_content: JustifyContent::Center,
+            ..default()
+        },
+        children![(
+            Node {
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                row_gap: px(16),
+                padding: UiRect::all(px(24)),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.7)),
+            children![
+                (CalibrationPromptText, label("", 32.0)),
+                // Tap-only like the HUD buttons; skips the rest of the wait.
+                tap_button("Set level now", SetLevelNow),
+            ],
+        )],
+    ));
+}
+
+/// Shows the calibration prompt, counting down, while players settle their phones.
+fn show_calibration_prompt(
+    countdown: Option<Res<CalibrationCountdown>>,
+    mut prompts: Query<&mut Node, With<CalibrationPrompt>>,
+    mut texts: Query<&mut Text, With<CalibrationPromptText>>,
+) {
+    let display = if countdown.is_some() {
+        Display::Flex
+    } else {
+        Display::None
+    };
+    for mut node in &mut prompts {
+        if node.display != display {
+            node.display = display;
+        }
+    }
+    if let Some(countdown) = countdown {
+        let message = format!(
+            "Hold the phone the way you'll play\nLevel is set in {}",
+            countdown.seconds_left()
+        );
+        for mut text in &mut texts {
+            // `set_if_neq` only marks the text changed (and re-laid-out) when it differs.
+            text.set_if_neq(Text(message.clone()));
+        }
+    }
+}
+
+/// Shows the Calibrate button only while player 0 tilts with the phone.
+fn show_calibrate(
+    players: Query<(&Player, &InputSource)>,
+    mut buttons: Query<&mut Node, With<HudCalibrateButton>>,
+) {
+    let motion = players
+        .iter()
+        .any(|(player, source)| player.index == 0 && *source == InputSource::MotionSensor);
+    let display = if motion { Display::Flex } else { Display::None };
+    for mut node in &mut buttons {
+        // Only write on change, so the layout isn't redone every frame.
+        if node.display != display {
+            node.display = display;
+        }
+    }
 }
 
 /// Empties a text, without marking it changed (and re-laid-out) every frame when already empty.
@@ -151,7 +281,8 @@ fn spawn_results(
         Outcome::Won { time_left, coins } => (
             "Goal!".to_string(),
             format!(
-                "{} seconds to spare  -  {coins} coins",
+                "Time {}  ({} s to spare)  -  {coins} coins",
+                format_elapsed(run.as_ref().map(|run| run.0.time_limit), time_left),
                 format_time(time_left)
             ),
         ),
@@ -162,8 +293,9 @@ fn spawn_results(
     let top_ten = last_win
         .as_ref()
         .and_then(|win| save.0.levels.get(&win.level_key))
-        .map(|level| level.top_ten.clone())
+        .map(|level| (level.top_ten.clone(), level.time_limit))
         .unwrap_or_default();
+    let (top_ten, time_limit) = top_ten;
 
     let panel = commands
         .spawn((
@@ -238,11 +370,11 @@ fn spawn_results(
                     for (i, entry) in top_ten.iter().enumerate() {
                         let mine = report.rank == Some(i);
                         let row = format!(
-                            "{:>2}. {:<12} {}* {:>5} s  {} coins",
+                            "{:>2}. {:<12} {}* {:>7}  {} coins",
                             i + 1,
                             entry.profile,
                             entry.stars,
-                            format_time(entry.time_left),
+                            format_elapsed(time_limit, entry.time_left),
                             entry.coins
                         );
                         list.spawn(fixed(coloured_label(
@@ -292,6 +424,48 @@ mod tests {
         for field in [clock, coins, title] {
             assert_eq!(world.get::<Text>(field).unwrap().0, "");
         }
+    }
+
+    #[test]
+    fn calibrate_button_shows_only_for_motion_players() {
+        use crate::input::{InputSource, Player};
+        let mut world = World::new();
+        let player = world
+            .spawn((Player { index: 0 }, InputSource::KeyboardMouse))
+            .id();
+        let button = world.spawn((HudCalibrateButton, Node::default())).id();
+        world.run_system_cached(show_calibrate).unwrap();
+        assert_eq!(world.get::<Node>(button).unwrap().display, Display::None);
+        world.entity_mut(player).insert(InputSource::MotionSensor);
+        world.run_system_cached(show_calibrate).unwrap();
+        assert_ne!(world.get::<Node>(button).unwrap().display, Display::None);
+    }
+
+    #[test]
+    fn calibration_prompt_counts_down_while_calibrating() {
+        use crate::input::CalibrationCountdown;
+        let mut world = World::new();
+        let prompt = world.spawn((CalibrationPrompt, Node::default())).id();
+        let text = world.spawn((CalibrationPromptText, label("", 28.0))).id();
+        world.run_system_cached(show_calibration_prompt).unwrap();
+        assert_eq!(world.get::<Node>(prompt).unwrap().display, Display::None);
+
+        let mut countdown = CalibrationCountdown(Timer::from_seconds(4.0, TimerMode::Once));
+        countdown.0.tick(std::time::Duration::from_secs_f32(1.5));
+        world.insert_resource(countdown);
+        world.run_system_cached(show_calibration_prompt).unwrap();
+        assert_ne!(world.get::<Node>(prompt).unwrap().display, Display::None);
+        assert!(world.get::<Text>(text).unwrap().0.contains("3"));
+
+        world.remove_resource::<CalibrationCountdown>();
+        world.run_system_cached(show_calibration_prompt).unwrap();
+        assert_eq!(world.get::<Node>(prompt).unwrap().display, Display::None);
+    }
+
+    #[test]
+    fn elapsed_format() {
+        assert_eq!(format_elapsed(Some(60.0), 44.95), "15.0 s");
+        assert_eq!(format_elapsed(None, 44.95), "-");
     }
 
     #[test]

@@ -20,9 +20,26 @@ serde = { version = "1", features = ["derive"] }
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 directories = "6"
 
-# Browser: `localStorage` for the save.
+# Browser: `localStorage` for the save, and phone motion sensors.
 [target.'cfg(target_family = "wasm")'.dependencies]
-web-sys = { version = "0.3", features = ["Window", "Storage"] }
+# Phone tilt in the browser (`src/input/sensors_web.rs`): sensor events, fullscreen,
+# landscape lock, touch detection.
+js-sys = "0.3"
+wasm-bindgen = "0.2"
+web-sys = { version = "0.3", features = [
+  "Window",
+  "Storage",
+  "Document",
+  "Element",
+  "Event",
+  "EventTarget",
+  "DeviceOrientationEvent",
+  "MediaQueryList",
+  "Navigator",
+  "Screen",
+  "ScreenOrientation",
+  "OrientationLockType",
+] }
 
 [dev-dependencies]
 image = { version = "0.25", default-features = false, features = ["png"] }

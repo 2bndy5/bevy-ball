@@ -57,6 +57,15 @@ jobs:
         run: |-
           rustup update --no-self-update
           rustup target add wasm32-unknown-unknown
+      - name: Cache cargo deps (not on tags)
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        uses: actions/cache@v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+          key: ${{ runner.os }}-wasm-cargo-registry-${{ hashFiles('**/Cargo.lock') }}
       - name: Get wasm-bindgen version
         id: wasm-bindgen-version
         shell: nu {0}
@@ -112,6 +121,7 @@ jobs:
     runs-on: ubuntu-latest
     name: build-linux-${{ matrix.name }}
     strategy:
+      fail-fast: false
       matrix:
         include:
           - target: x86_64-unknown-linux-gnu
@@ -125,6 +135,15 @@ jobs:
         run: |-
           rustup update --no-self-update
           rustup target add ${{ matrix.target }}
+      - name: Cache cargo deps (not on tags)
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        uses: actions/cache@v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+          key: ${{ runner.os }}-${{ matrix.target }}-cargo-registry-${{ hashFiles('**/Cargo.lock') }}
 
       - name: Install dependencies
         # spell-checker: disable
@@ -172,6 +191,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     name: build-windows-${{ matrix.name }}
     strategy:
+      fail-fast: false
       matrix:
         include:
           - target: x86_64-pc-windows-msvc
@@ -189,6 +209,15 @@ jobs:
         run: |-
           rustup update --no-self-update
           rustup target add ${{ matrix.target }}
+      - name: Cache cargo deps (not on tags)
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        uses: actions/cache@v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+          key: ${{ runner.os }}-${{ matrix.target }}-cargo-registry-${{ hashFiles('**/Cargo.lock') }}
 
       - name: Build
         run: |
@@ -216,59 +245,63 @@ jobs:
           path: ${{ env.BINARY }}-${{ needs.get-metadata.outputs.version }}-${{ matrix.target }}.zip
           name: build-windows-${{ matrix.name }}
 
-  # Build for MacOS
-  build-macOS:
-    needs: [get-metadata]
-    runs-on: macOS-latest
-    name: build-macOS-${{ matrix.name }}
-    strategy:
-      matrix:
-        include:
-          - target: x86_64-apple-darwin
-            name: intel
-          - target: aarch64-apple-darwin
-            name: silicon
+  # macOS builds are off for now: GitHub's macOS runners are scarce lately and hold up the
+  # whole release. To turn them back on, uncomment this job and `build-macOS` in
+  # `release-assets.needs`.
+#   # Build for MacOS
+#   build-macOS:
+#     needs: [get-metadata]
+#     runs-on: macOS-latest
+#     name: build-macOS-${{ matrix.name }}
+#     strategy:
+#       matrix:
+#         include:
+#           - target: x86_64-apple-darwin
+#             name: intel
+#           - target: aarch64-apple-darwin
+#             name: silicon
 
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      - name: Setup Rust toolchain
-        run: |-
-          rustup update --no-self-update
-          rustup target add ${{ matrix.target }}
-      - name: Environment Setup (intel)
-        if: matrix.name == 'intel'
-        run: |-
-          export CFLAGS="-fno-stack-check"
-          export MACOSX_DEPLOYMENT_TARGET="10.9"
-      - name: Environment Setup (silicon)
-        if: matrix.name == 'silicon'
-        # macOS 11 was the first version to support ARM
-        run: |-
-          export MACOSX_DEPLOYMENT_TARGET="11"
+#     steps:
+#       - uses: actions/checkout@v7.0.1
+#         with:
+#           persist-credentials: false
+#       - name: Setup Rust toolchain
+#         run: |-
+#           rustup update --no-self-update
+#           rustup target add ${{ matrix.target }}
+#       - name: Environment Setup (intel)
+#         if: matrix.name == 'intel'
+#         run: |-
+#           export CFLAGS="-fno-stack-check"
+#           export MACOSX_DEPLOYMENT_TARGET="10.9"
+#       - name: Environment Setup (silicon)
+#         if: matrix.name == 'silicon'
+#         # macOS 11 was the first version to support ARM
+#         run: |-
+#           export MACOSX_DEPLOYMENT_TARGET="11"
 
-      - name: Build
-        run: |
-          cargo build --release --target ${{ matrix.target }}
+#       - name: Build
+#         run: |
+#           cargo build --release --target ${{ matrix.target }}
 
-      - name: Prepare Package
-        shell: bash
-        env:
-          ASSET_NAME: ${{ env.BINARY }}-${{ needs.get-metadata.outputs.version }}-${{ matrix.target }}.dmg
-        run: |
-          mkdir -p ${BINARY}.app/Contents/MacOS
-          cp target/${{ matrix.target }}/release/${BINARY} ${BINARY}.app/Contents/MacOS/
-          cp -r assets ${BINARY}.app/Contents/MacOS/ || true # Try to copy, but ignore if it can't copy if source directory does not exist
-          hdiutil create -fs HFS+ -volname "${BINARY}" -srcfolder ${BINARY}.app ${BINARY}-macOS-${{ matrix.name }}.dmg
-          mv ${BINARY}-macOS-${{ matrix.name }}.dmg ${ASSET_NAME}
+#       - name: Prepare Package
+#         shell: bash
+#         env:
+#           ASSET_NAME: ${{ env.BINARY }}-${{ needs.get-metadata.outputs.version }}-${{ matrix.target }}.dmg
+#         run: |
+#           mkdir -p ${BINARY}.app/Contents/MacOS
+#           cp target/${{ matrix.target }}/release/${BINARY} ${BINARY}.app/Contents/MacOS/
+#           cp -r assets ${BINARY}.app/Contents/MacOS/ || true # Try to copy, but ignore if it can't copy if source directory does not exist
+#           hdiutil create -fs HFS+ -volname "${BINARY}" -srcfolder ${BINARY}.app ${BINARY}-macOS-${{ matrix.name }}.dmg
+#           mv ${BINARY}-macOS-${{ matrix.name }}.dmg ${ASSET_NAME}
 
-      - name: Upload binaries to artifacts
-        uses: actions/upload-artifact@v7
-        with:
-          path: ${{ env.BINARY }}-${{ needs.get-metadata.outputs.version }}-${{ matrix.target }}.dmg
-          name: build-macOS-${{ matrix.name }}
-          retention-days: 1
+#       - name: Upload binaries to artifacts
+#         uses: actions/upload-artifact@v7
+#         with:
+#           path: ${{ env.BINARY }}-${{ needs.get-metadata.outputs.version }}-${{ matrix.target }}.dmg
+#           name: build-macOS-${{ matrix.name }}
+#           retention-days: 1
+
 
   release-assets:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -279,7 +312,7 @@ jobs:
       - build-wasm
       - build-linux
       - build-windows
-      - build-macOS
+      # - build-macOS
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v8

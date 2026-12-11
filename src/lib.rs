@@ -15,6 +15,7 @@ pub mod input;
 pub mod level;
 pub mod menu;
 pub mod minigames;
+pub mod motion;
 pub mod progress;
 pub mod save;
 pub mod state;

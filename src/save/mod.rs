@@ -130,6 +130,25 @@ mod tests {
     }
 
     #[test]
+    fn saves_from_before_time_limits_still_load() {
+        let mut data = SaveData::default();
+        data.add_profile("Sam").unwrap();
+        data.record_win(
+            "original/01_first_roll.map",
+            "Sam",
+            StarGoals::default(),
+            36.5,
+            3,
+        );
+        let old: String = to_ron(&data)
+            .lines()
+            .filter(|line| !line.contains("time_limit"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert_eq!(parse(&old), Ok(data));
+    }
+
+    #[test]
     fn newer_version_is_refused() {
         let text = to_ron(&SaveData::default()).replace("version: 1", "version: 2");
         assert!(text.contains("version: 2"));

@@ -1,4 +1,6 @@
-//! The chase camera: follows a player's ball, turns on request, and tilts with the board.
+//! The chase camera: follows a player's ball, turns on request (or by itself for phone
+//! players), and tilts with the board.
+use avian3d::prelude::LinearVelocity;
 use bevy::prelude::*;
 
 use crate::{
@@ -29,11 +31,50 @@ const TURN_SPEED: f32 = 2.0;
 /// How quickly the camera catches up with the ball and the tilt (higher is snappier).
 const FOLLOW_RATE: f32 = 8.0;
 
+/// How the camera turns by itself for motion (phone) players, who have no turn control.
+///
+/// It eases towards the way the ball is rolling. Tilt is measured relative to the camera, so
+/// a held sideways tilt makes the ball curve as the camera follows; a lazy `rate` keeps that
+/// gentle. These are the knobs to tune by feel on a phone.
+#[derive(Resource, Debug, Clone)]
+pub struct CameraFollow {
+    /// Below this horizontal speed (m/s) the camera doesn't turn: a ball that's nearly still
+    /// has no meaningful direction, and its wobbles would swing the view.
+    pub min_speed: f32,
+    /// How quickly the camera catches up with the ball's heading: the fraction of the gap
+    /// closed per second is `1 - e^(-rate)` (so 0.8 closes about 55% a second).
+    pub rate: f32,
+}
+
+impl Default for CameraFollow {
+    fn default() -> Self {
+        Self {
+            min_speed: 1.0,
+            rate: 0.8,
+        }
+    }
+}
+
+/// The camera's yaw after `dt` seconds of easing towards the direction of `velocity`.
+pub fn auto_yaw(yaw: f32, velocity: Vec3, dt: f32, follow: &CameraFollow) -> f32 {
+    let flat = Vec2::new(velocity.x, velocity.z);
+    if flat.length() < follow.min_speed {
+        return yaw;
+    }
+    // At yaw 0 the camera looks along -Z; yaw θ looks along (-sin θ, -cos θ).
+    let heading = (-velocity.x).atan2(-velocity.z);
+    // The signed gap, wrapped into -π..π so the camera turns the short way round.
+    let gap = (heading - yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU)
+        - std::f32::consts::PI;
+    yaw + gap * (1.0 - (-follow.rate * dt).exp())
+}
+
 pub struct CameraPlugin;
 
 impl Plugin for CameraPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(follow_new_ball)
+        app.init_resource::<CameraFollow>()
+            .add_observer(follow_new_ball)
             // After physics has moved the ball this frame: the fixed-rate physics steps and the
             // interpolated (smoothed) ball `Transform` are both done before `Update` runs, so
             // the camera isn't a frame behind.
@@ -95,7 +136,8 @@ pub fn camera_pose(camera: &PlayerCamera, tilt: Quat) -> Transform {
 fn chase(
     time: Res<Time>,
     config: Res<TiltConfig>,
-    balls: Query<(&Ball, &Transform), Without<PlayerCamera>>,
+    follow: Res<CameraFollow>,
+    balls: Query<(&Ball, &Transform, Option<&LinearVelocity>), Without<PlayerCamera>>,
     players: Query<(&TiltInput, &InputSource)>,
     mut cameras: Query<(&mut PlayerCamera, &mut Transform)>,
 ) {
@@ -108,8 +150,13 @@ fn chase(
             continue;
         };
         camera.yaw += input.yaw_rate * TURN_SPEED * dt;
-        if let Some((_, ball)) = balls.iter().find(|(b, _)| b.player == camera.player) {
+        if let Some((_, ball, velocity)) = balls.iter().find(|(b, ..)| b.player == camera.player) {
             camera.focus = camera.focus.lerp(ball.translation, blend);
+            if *source == InputSource::MotionSensor
+                && let Some(velocity) = velocity
+            {
+                camera.yaw = auto_yaw(camera.yaw, velocity.0, dt, &follow);
+            }
         }
         // With motion controls the device itself is tilted, so tilting the view as well would
         // double the effect.
@@ -182,5 +229,88 @@ mod tests {
         let tilted = camera_pose(&camera(0.0), tilt);
         assert!(tilted.translation.y < flat.translation.y, "{tilted:?}");
         assert!(tilted.forward().y > flat.forward().y);
+    }
+
+    const DT: f32 = 0.1;
+
+    #[test]
+    fn still_ball_keeps_the_yaw() {
+        let follow = CameraFollow::default();
+        assert_eq!(auto_yaw(0.3, Vec3::new(0.5, 0.0, 0.0), DT, &follow), 0.3);
+    }
+
+    #[test]
+    fn camera_turns_towards_travel() {
+        let follow = CameraFollow::default();
+        // Rolling along +X means heading -π/2 (yaw 0 looks along -Z).
+        let yaw = auto_yaw(0.0, Vec3::new(3.0, 0.0, 0.0), DT, &follow);
+        let heading = -std::f32::consts::FRAC_PI_2;
+        assert!(yaw < 0.0 && yaw > heading, "{yaw}");
+    }
+
+    #[test]
+    fn camera_turns_the_short_way_round() {
+        let follow = CameraFollow::default();
+        // Heading -3.0 is just past π from yaw 3.0: turning up through π is the short way.
+        // Heading θ rolls along (-sin θ, -cos θ); for θ = -3 that is (sin 3, -cos 3).
+        let velocity = Vec3::new(3.0f32.sin(), 0.0, -3.0f32.cos()) * 3.0;
+        let yaw = auto_yaw(3.0, velocity, DT, &follow);
+        assert!(yaw > 3.0, "{yaw}");
+    }
+
+    #[test]
+    fn faster_rate_turns_further() {
+        let velocity = Vec3::new(3.0, 0.0, 0.0);
+        let slow = auto_yaw(0.0, velocity, DT, &CameraFollow::default());
+        let fast = auto_yaw(
+            0.0,
+            velocity,
+            DT,
+            &CameraFollow {
+                rate: 2.0,
+                ..default()
+            },
+        );
+        assert!(fast < slow, "{fast} vs {slow}");
+    }
+
+    #[test]
+    fn motion_camera_follows_but_keyboard_camera_does_not() {
+        use avian3d::prelude::LinearVelocity;
+        use bevy::time::TimeUpdateStrategy;
+        use std::time::Duration;
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, CameraPlugin))
+            .init_resource::<TiltConfig>()
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                100,
+            )));
+        let mut cameras = Vec::new();
+        for source in [InputSource::MotionSensor, InputSource::KeyboardMouse] {
+            let player = app.world_mut().spawn((source, TiltInput::default())).id();
+            app.world_mut().spawn((
+                crate::ball::Ball { player },
+                Transform::default(),
+                LinearVelocity(Vec3::new(3.0, 0.0, 0.0)),
+            ));
+            cameras.push(
+                app.world_mut()
+                    .spawn((
+                        PlayerCamera {
+                            player,
+                            ..camera(0.0)
+                        },
+                        Transform::default(),
+                    ))
+                    .id(),
+            );
+        }
+        for _ in 0..5 {
+            app.update();
+        }
+        let yaw = |app: &App, camera| app.world().get::<PlayerCamera>(camera).unwrap().yaw;
+        assert!(yaw(&app, cameras[0]) < -0.01, "{}", yaw(&app, cameras[0]));
+        assert_eq!(yaw(&app, cameras[1]), 0.0);
     }
 }

@@ -129,6 +129,9 @@ pub fn screen_root(screen: MenuScreen) -> impl Bundle {
         Node {
             width: percent(100),
             height: percent(100),
+            // Without this the screen grows past the window to fit tall content, instead of
+            // letting its lists shrink (see the profiles list).
+            min_height: px(0),
             flex_direction: FlexDirection::Column,
             justify_content: JustifyContent::Center,
             align_items: AlignItems::Center,
@@ -305,6 +308,118 @@ mod tests {
         let save = &app.world().resource::<Save>().0;
         assert_eq!(save.levels["original/a.map"].top_ten.len(), 1);
         assert_eq!(save.levels["original/a.map"].top_ten[0].profile, "Player 1");
+    }
+
+    /// Starts the first level from level select and stands in for it having loaded.
+    fn playing(app: &mut App) {
+        let first = app
+            .world_mut()
+            .query::<(Entity, &level_select::LevelButton)>()
+            .iter(app.world())
+            .find(|(_, button)| button.0.index == 0)
+            .map(|(entity, _)| entity)
+            .unwrap();
+        app.world_mut()
+            .trigger(bevy::ui_widgets::Activate { entity: first });
+        app.update();
+        app.update();
+        app.insert_resource(Run(RunState::new(60.0, 0)));
+        app.update();
+    }
+
+    #[test]
+    fn hud_menu_button_returns_to_the_menu_without_recording() {
+        let mut app = app_with_levels(&["a.map"], &["Ann"]);
+        playing(&mut app);
+        let menu = app
+            .world_mut()
+            .query_filtered::<Entity, With<crate::hud::HudMenuButton>>()
+            .single(app.world())
+            .expect("the HUD has a Menu button");
+        app.world_mut()
+            .trigger(bevy::ui_widgets::Activate { entity: menu });
+        app.update();
+        app.update();
+        assert_eq!(
+            *app.world().resource::<State<AppState>>().get(),
+            AppState::Menu
+        );
+        assert!(app.world().resource::<Save>().0.levels.is_empty());
+    }
+
+    #[test]
+    fn gamepad_south_in_a_run_does_not_quit() {
+        let mut app = app_with_levels(&["a.map"], &["Ann"]);
+        playing(&mut app);
+        let mut pad = Gamepad::default();
+        pad.digital_mut().press(GamepadButton::South);
+        app.world_mut().spawn(pad);
+        app.update();
+        app.update();
+        assert_eq!(
+            *app.world().resource::<State<AppState>>().get(),
+            AppState::Playing
+        );
+    }
+
+    fn motion_toggle(app: &mut App) -> Option<String> {
+        let mut query = app
+            .world_mut()
+            .query_filtered::<&Text, With<level_select::MotionToggle>>();
+        query.iter(app.world()).next().map(|text| text.0.clone())
+    }
+
+    /// Leaves level select and comes back, so it is rebuilt.
+    fn reopen_level_select(app: &mut App) {
+        for screen in [MenuScreen::Stats, MenuScreen::LevelSelect] {
+            app.world_mut().trigger(ShowScreen(screen));
+            app.update();
+            app.update();
+        }
+    }
+
+    #[test]
+    fn motion_toggle_appears_only_with_a_sensor() {
+        use crate::input::MotionReading;
+        let mut app = app_with_levels(&["a.map"], &["Ann"]);
+        assert_eq!(motion_toggle(&mut app), None);
+        app.insert_resource(MotionReading {
+            gravity: None,
+            available: true,
+            touch_screen: false,
+            ..default()
+        });
+        reopen_level_select(&mut app);
+        assert_eq!(motion_toggle(&mut app).as_deref(), Some("Motion: Off"));
+    }
+
+    #[test]
+    fn motion_toggle_flips_the_choice() {
+        use crate::input::{MotionChoice, MotionReading};
+        let mut app = app_with_levels(&["a.map"], &["Ann"]);
+        app.insert_resource(MotionReading {
+            gravity: None,
+            available: true,
+            touch_screen: true,
+            ..default()
+        });
+        reopen_level_select(&mut app);
+        assert_eq!(motion_toggle(&mut app).as_deref(), Some("Motion: On"));
+        let toggle = app
+            .world_mut()
+            .query_filtered::<Entity, With<level_select::MotionToggleButton>>()
+            .single(app.world())
+            .unwrap();
+        app.world_mut()
+            .trigger(bevy::ui_widgets::Activate { entity: toggle });
+        app.update();
+        assert_eq!(*app.world().resource::<MotionChoice>(), MotionChoice::Off);
+        assert_eq!(motion_toggle(&mut app).as_deref(), Some("Motion: Off"));
+        app.world_mut()
+            .trigger(bevy::ui_widgets::Activate { entity: toggle });
+        app.update();
+        assert_eq!(*app.world().resource::<MotionChoice>(), MotionChoice::On);
+        assert_eq!(motion_toggle(&mut app).as_deref(), Some("Motion: On"));
     }
 
     pub(super) fn app(active_profile: Option<&str>) -> App {

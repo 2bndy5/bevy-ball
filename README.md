@@ -15,6 +15,9 @@ This is a learning project: the code is commented to explain *why* things are do
 
 ## Playing
 
+Play in the browser at <https://2bndy5.github.io/bevy-ball/>, or build it yourself (see
+Development).
+
 The game opens on a menu. Pick or create a **profile** first (type a name, or use Quick add);
 each profile keeps its own stars and best times. **Level select** shows every level (all are
 open) with your stars and best time; **Stats** shows each profile's stars, bests and every
@@ -49,6 +52,18 @@ In menus:
 | Previous / next profile (Stats) | Q / E        | Left / right shoulder      |
 
 The mouse (or a tap) works on every button too.
+
+On a phone or tablet (in the browser), **tilt the device** to roll the ball:
+
+- Motion control switches on by itself on touch-screen devices with motion sensors. Level
+  select has a **Motion: On / Off** button to switch between motion and keyboard/gamepad
+  (laptops with sensors start on keyboard).
+- However you hold the device when a level starts counts as level. The **Calibrate** button
+  (top right) resets that mid-run; **Menu** next to it quits the run.
+- Starting a level goes fullscreen and locks the screen in landscape, and the screen stays on
+  while you play. The camera turns by itself to follow the ball.
+- Browsers only give pages motion sensors over HTTPS, so on a phone use the site above, not a
+  local `nur wasm --serve`.
 
 ## Saves
 
@@ -100,6 +115,21 @@ Development switches (desktop only):
 | `BEVY_BALL_SAVE=test.ron`      | Use this save file instead of the usual one.                 |
 | `BEVY_BALL_DEV_TILT=0,1`       | Hold player 0's tilt at `x,y` (here: full forward).         |
 | `BEVY_BALL_SCREENSHOT=shot.png`| Save a screenshot after 5 s (`BEVY_BALL_SCREENSHOT_AFTER`) and quit. |
+
+Motion control without a phone: in the web build (`nur wasm --serve`), fake sensor readings
+from the browser console. One event makes level select offer Motion (tap it on, since a mouse
+isn't a touch screen); then hold a pose, e.g. the top edge 15 degrees away from you:
+
+```js
+window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', {alpha: 0, beta: 0, gamma: 0}))
+const tilt = setInterval(() => window.dispatchEvent(
+  new DeviceOrientationEvent('deviceorientation', {alpha: 0, beta: -15, gamma: 0})), 100)
+// clearInterval(tilt) to stop
+```
+
+`beta` lifts the top edge (negative tips it away), `gamma` lowers the right edge. How
+sensitive tilting is lives in `TiltConfig::sensor_full_tilt` (`src/tilt.rs`); how the camera
+follows the ball lives in `CameraFollow` (`src/camera.rs`).
 
 ## Making levels
 

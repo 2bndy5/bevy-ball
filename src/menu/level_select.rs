@@ -4,26 +4,65 @@ use bevy::prelude::*;
 
 use super::{PlayLevel, ShowScreen, screen_root};
 use crate::{
-    hud::format_time,
+    hud::format_elapsed,
+    input::{MotionChoice, MotionReading, motion_wanted},
     level::{CurrentLevel, LevelSet, LevelSets, display_name},
     minigames::MiniGameKind,
     progress::level_key,
     save::Save,
     state::MenuScreen,
-    ui::{DefaultFocus, button, label, stars_text},
+    ui::{DefaultFocus, button, button_with, label, stars_text},
 };
 
 /// Tags a level button with the level it plays (so tests can find it).
 #[derive(Component, Debug, Clone, Copy)]
 pub struct LevelButton(pub CurrentLevel);
 
+/// Marks the Motion On/Off button.
+#[derive(Component, Debug)]
+pub struct MotionToggleButton;
+
+/// Marks the Motion On/Off button's label, so its text can change in place.
+#[derive(Component, Debug)]
+pub struct MotionToggle;
+
+/// Flip motion control on or off.
+#[derive(Event, Debug, Clone, Copy, Default)]
+pub struct ToggleMotion;
+
+fn motion_label(on: bool) -> String {
+    format!("Motion: {}", if on { "On" } else { "Off" })
+}
+
 pub(super) fn build(app: &mut App) {
-    app.add_systems(OnEnter(MenuScreen::LevelSelect), spawn);
+    app.add_systems(OnEnter(MenuScreen::LevelSelect), spawn)
+        .add_observer(toggle_motion);
+}
+
+/// Flips motion on or off. The choice is explicit from now on (no longer `Auto`), and the
+/// player's input switches over at once (see `crate::input`).
+fn toggle_motion(
+    _toggle: On<ToggleMotion>,
+    reading: Res<MotionReading>,
+    mut choice: ResMut<MotionChoice>,
+    mut labels: Query<&mut Text, With<MotionToggle>>,
+) {
+    let on = !motion_wanted(*choice, &reading);
+    *choice = if on {
+        MotionChoice::On
+    } else {
+        MotionChoice::Off
+    };
+    for mut text in &mut labels {
+        text.0 = motion_label(on);
+    }
 }
 
 fn spawn(
     mut commands: Commands,
     save: Res<Save>,
+    reading: Res<MotionReading>,
+    choice: Res<MotionChoice>,
     sets: Option<Res<LevelSets>>,
     set_assets: Option<Res<Assets<LevelSet>>>,
 ) {
@@ -54,18 +93,18 @@ fn spawn(
             })
             .with_children(|grid| {
                 for (index, file) in set.levels.iter().enumerate() {
-                    let record = profile.as_ref().and_then(|profile| {
-                        save.0
-                            .levels
-                            .get(&level_key(kind, file))?
-                            .per_profile
-                            .get(profile)
-                    });
+                    let level_record = save.0.levels.get(&level_key(kind, file));
+                    let record = profile
+                        .as_ref()
+                        .and_then(|profile| level_record?.per_profile.get(profile));
                     let detail = match record {
                         Some(record) => format!(
-                            "{}  best {} s",
+                            "{}  best {}",
                             stars_text(record.stars),
-                            format_time(record.best_time_left)
+                            format_elapsed(
+                                level_record.and_then(|level| level.time_limit),
+                                record.best_time_left
+                            )
                         ),
                         None => format!("{}  not won yet", stars_text([false; 3])),
                     };
@@ -102,6 +141,14 @@ fn spawn(
         .with_children(|row| {
             row.spawn(button("Stats", ShowScreen(MenuScreen::Stats)));
             row.spawn(button("Change profile", ShowScreen(MenuScreen::Profiles)));
+            // Only on devices with motion sensors.
+            if reading.available {
+                let on = motion_wanted(*choice, &reading);
+                row.spawn((
+                    button_with((label(motion_label(on), 26.0), MotionToggle), ToggleMotion),
+                    MotionToggleButton,
+                ));
+            }
         });
     });
 }
