@@ -409,9 +409,15 @@ mod tests {
     fn highest_over_a_join(speed: f32) -> f32 {
         let mut app = physics_app();
         let player = spawn_player(&mut app, Vec2::ZERO);
-        // One static body made of both blocks, like a level's worldspawn (one convex shape per
-        // brush, joined into a compound collider).
-        let block = Collider::cuboid(4.0, 0.25, 4.0);
+        // One static body made of both blocks, like a level's worldspawn: one convex hull per
+        // brush (as bevy_trenchbroom builds them, not `Collider::cuboid`, whose edges and corners
+        // are reported a little differently), joined into a compound collider.
+        let corners: Vec<Vec3> = [-1.0, 1.0]
+            .into_iter()
+            .flat_map(|x| [-1.0, 1.0].map(|y| (x, y)))
+            .flat_map(|(x, y)| [-1.0, 1.0].map(|z| Vec3::new(x * 2.0, y * 0.125, z * 2.0)))
+            .collect();
+        let block = Collider::convex_hull(&corners).unwrap();
         app.world_mut().spawn((
             RigidBody::Static,
             Collider::compound(vec![
