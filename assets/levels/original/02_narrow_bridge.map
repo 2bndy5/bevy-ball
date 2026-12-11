@@ -4,12 +4,6 @@
 {
 "classname" "worldspawn"
 "mapversion" "220"
-"title" "Narrow Bridge"
-"time_limit" "45"
-"coins_required" "2"
-"star_coins" "3"
-"star_time" "28"
-"star_time_hard" "36"
 {
 ( 0 -128 -16 ) ( 0 128 -16 ) ( 0 -128 0 ) floor [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1 0 0 0
 ( 256 -128 -16 ) ( 256 -128 0 ) ( 256 128 -16 ) floor [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1 0 0 0

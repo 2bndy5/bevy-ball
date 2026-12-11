@@ -3,14 +3,9 @@
 use ../../brush.nu *
 
 map [
+    # The level's rules (title, time limit, coins, star goals) live in its set.ron entry.
     (entity worldspawn {
         mapversion: 220
-        title: "Corner"
-        time_limit: 60
-        coins_required: 3
-        star_coins: 4
-        star_time: 29
-        star_time_hard: 43
     } [
         # First leg and the corner.
         (box [0 -128 -16] [896 128 0] floor)

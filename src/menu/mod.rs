@@ -163,7 +163,7 @@ mod tests {
     /// The menu with a level set of `levels` for "original" and the given profiles (the
     /// first one active).
     pub(super) fn app_with_levels(levels: &[&str], profiles: &[&str]) -> App {
-        use crate::level::{LevelSet, LevelSets};
+        use crate::level::{LevelEntry, LevelSet, LevelSets};
         let mut app = App::new();
         app.add_plugins((
             MinimalPlugins,
@@ -178,7 +178,7 @@ mod tests {
             .world_mut()
             .resource_mut::<Assets<LevelSet>>()
             .add(LevelSet {
-                levels: levels.iter().map(|file| file.to_string()).collect(),
+                levels: levels.iter().map(|file| LevelEntry::test(file)).collect(),
             });
         let mut sets = LevelSets::default();
         sets.0.insert(MiniGameKind::Original, set);

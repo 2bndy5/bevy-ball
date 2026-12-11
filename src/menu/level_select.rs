@@ -6,7 +6,7 @@ use super::{PlayLevel, ShowScreen, screen_root};
 use crate::{
     hud::format_elapsed,
     input::{MotionChoice, MotionReading, motion_wanted},
-    level::{CurrentLevel, LevelSet, LevelSets, display_name},
+    level::{CurrentLevel, LevelSet, LevelSets},
     minigames::MiniGameKind,
     progress::level_key,
     save::Save,
@@ -92,8 +92,8 @@ fn spawn(
                 ..default()
             })
             .with_children(|grid| {
-                for (index, file) in set.levels.iter().enumerate() {
-                    let level_record = save.0.levels.get(&level_key(kind, file));
+                for (index, entry) in set.levels.iter().enumerate() {
+                    let level_record = save.0.levels.get(&level_key(kind, &entry.file));
                     let record = profile
                         .as_ref()
                         .and_then(|profile| level_record?.per_profile.get(profile));
@@ -101,10 +101,7 @@ fn spawn(
                         Some(record) => format!(
                             "{}  best {}",
                             stars_text(record.stars),
-                            format_elapsed(
-                                level_record.and_then(|level| level.time_limit),
-                                record.best_time_left
-                            )
+                            format_elapsed(entry.time_limit, record.best_time_left)
                         ),
                         None => format!("{}  not won yet", stars_text([false; 3])),
                     };
@@ -113,10 +110,7 @@ fn spawn(
                         index,
                     };
                     let mut button = grid.spawn((
-                        button(
-                            format!("{}\n{detail}", display_name(file)),
-                            PlayLevel(level),
-                        ),
+                        button(format!("{}\n{detail}", entry.title), PlayLevel(level)),
                         LevelButton(level),
                     ));
                     if first {

@@ -11,7 +11,7 @@ use bevy::prelude::*;
 use super::{ShowScreen, screen_root};
 use crate::{
     hud::format_elapsed,
-    level::{LevelSet, LevelSets, display_name},
+    level::{LevelEntry, LevelSet, LevelSets},
     minigames::MiniGameKind,
     progress::{level_key, star_count},
     save::Save,
@@ -68,11 +68,11 @@ pub(super) fn build(app: &mut App) {
 }
 
 /// Every level, in level-select order.
-fn all_levels(sets: &LevelSets, set_assets: &Assets<LevelSet>) -> Vec<(MiniGameKind, String)> {
+fn all_levels(sets: &LevelSets, set_assets: &Assets<LevelSet>) -> Vec<(MiniGameKind, LevelEntry)> {
     MiniGameKind::ALL
         .into_iter()
         .filter_map(|kind| Some((kind, set_assets.get(sets.0.get(&kind)?)?)))
-        .flat_map(|(kind, set)| set.levels.iter().map(move |file| (kind, file.clone())))
+        .flat_map(|(kind, set)| set.levels.iter().map(move |entry| (kind, entry.clone())))
         .collect()
 }
 
@@ -166,12 +166,9 @@ fn rebuild(
             .get(profile)
     };
 
-    let time_limit =
-        |kind: MiniGameKind, file: &str| save.0.levels.get(&level_key(kind, file))?.time_limit;
-
     let earned: u32 = levels
         .iter()
-        .filter_map(|(kind, file)| record(*kind, file))
+        .filter_map(|(kind, entry)| record(*kind, &entry.file))
         .map(|record| star_count(record.stars))
         .sum();
     for mut text in &mut profile_text {
@@ -183,15 +180,14 @@ fn rebuild(
 
     commands.entity(content).despawn_related::<Children>();
     commands.entity(content).with_children(|content| {
-        if let Some((kind, file)) = view.top_ten.and_then(|i| levels.get(i)) {
-            content.spawn(label(format!("Top ten: {}", display_name(file)), 28.0));
+        if let Some((kind, level)) = view.top_ten.and_then(|i| levels.get(i)) {
+            content.spawn(label(format!("Top ten: {}", level.title), 28.0));
             let top_ten = save
                 .0
                 .levels
-                .get(&level_key(*kind, file))
-                .map(|level| (level.top_ten.clone(), level.time_limit))
+                .get(&level_key(*kind, &level.file))
+                .map(|record| record.top_ten.clone())
                 .unwrap_or_default();
-            let (top_ten, time_limit) = top_ten;
             if top_ten.is_empty() {
                 content.spawn(label("Nobody has won this level yet.", 22.0));
             }
@@ -202,7 +198,7 @@ fn rebuild(
                         i + 1,
                         entry.profile,
                         entry.stars,
-                        format_elapsed(time_limit, entry.time_left),
+                        format_elapsed(level.time_limit, entry.time_left),
                         entry.coins
                     ),
                     22.0,
@@ -226,18 +222,18 @@ fn rebuild(
                 ..default()
             },
         ));
-        for (i, (kind, file)) in levels.iter().enumerate() {
-            let row = match record(*kind, file) {
+        for (i, (kind, level)) in levels.iter().enumerate() {
+            let row = match record(*kind, &level.file) {
                 Some(record) => format!(
                     "{:<14} {:<9} {:>9}  {:<5}",
-                    display_name(file),
+                    level.title,
                     stars_text(record.stars),
-                    format_elapsed(time_limit(*kind, file), record.best_time_left),
+                    format_elapsed(level.time_limit, record.best_time_left),
                     record.most_coins
                 ),
                 None => format!(
                     "{:<14} {:<9} {:>9}  {:<5}",
-                    display_name(file),
+                    level.title,
                     stars_text([false; 3]),
                     "-",
                     "-"
@@ -356,7 +352,6 @@ mod tests {
             let key = level_key(crate::minigames::MiniGameKind::Original, "a.map");
             save.0
                 .record_win(&key, "Sam", StarGoals::default(), 20.0, 0);
-            save.0.note_time_limit(&key, 60.0);
         }
         app.world_mut()
             .resource_mut::<NextState<MenuScreen>>()

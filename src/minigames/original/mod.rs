@@ -16,8 +16,8 @@ use crate::{
     camera::PlayerCamera,
     input::CalibrationCountdown,
     level::{
-        Coin, CurrentLevel, FallZone, Goal, LevelBounds, LevelRoot, LevelSet, LevelSets,
-        Worldspawn, despawn_level, spawn_level,
+        Coin, CurrentLevel, FallZone, Goal, LevelBounds, LevelEntry, LevelRoot, LevelSet,
+        LevelSets, despawn_level, spawn_level,
     },
     menu::BackToMenu,
     progress::{StarGoals, WinReport, level_key},
@@ -115,19 +115,29 @@ impl Plugin for OriginalPlugin {
                 ),
             )
             .add_systems(Update, pause_physics_while_calibrating)
-            .add_systems(Update, note_time_limit.run_if(resource_added::<Run>))
             .add_systems(OnEnter(OriginalPhase::Results), record_win_once)
             .add_systems(OnExit(MiniGame::Original), leave_original);
     }
 }
 
-/// When a level is ready, start an attempt with its settings, and put a beacon over each goal.
+/// Starts an attempt at `entry`: the clock, the coins it needs, its title and star goals.
+fn start_attempt(commands: &mut Commands, entry: &LevelEntry) {
+    commands.insert_resource(Run(RunState::new(entry.time_limit, entry.coins_required)));
+    commands.insert_resource(LevelTitle(entry.title.clone()));
+    commands.insert_resource(LevelGoals(entry.stars));
+}
+
+/// When a level is ready, start an attempt with its settings from the level set, and put a
+/// beacon over each goal.
+#[allow(clippy::too_many_arguments)]
 fn start_run(
     ready: On<SceneCollidersReady>,
     level_roots: Query<(), With<LevelRoot>>,
     children: Query<&Children>,
-    worldspawns: Query<&Worldspawn>,
     goals: Query<(&Collider, &GlobalTransform), With<Goal>>,
+    current: Option<Res<CurrentLevel>>,
+    sets: Option<Res<LevelSets>>,
+    set_assets: Option<Res<Assets<LevelSet>>>,
     mut next_phase: ResMut<NextState<OriginalPhase>>,
     mut commands: Commands,
 ) {
@@ -135,17 +145,13 @@ fn start_run(
     if !level_roots.contains(root) {
         return;
     }
-    let settings = children
-        .iter_descendants(root)
-        .find_map(|entity| worldspawns.get(entity).ok())
-        .cloned()
-        .unwrap_or_default();
-    commands.insert_resource(Run(RunState::new(
-        settings.time_limit,
-        settings.coins_required,
-    )));
-    commands.insert_resource(LevelTitle(settings.title.clone()));
-    commands.insert_resource(LevelGoals(settings.star_goals()));
+    let Some((_, entry)) =
+        current_level(current.as_deref(), sets.as_deref(), set_assets.as_deref())
+    else {
+        error!("The level that loaded isn't in its level set");
+        return;
+    };
+    start_attempt(&mut commands, entry);
     next_phase.set(OriginalPhase::Running);
 
     for goal in children.iter_descendants(root) {
@@ -275,43 +281,19 @@ fn show_goal_lock(run: Res<Run>, mut beacons: Query<&mut PointLight, With<GoalBe
     }
 }
 
-/// The save key of the level being played (see [`level_key`]), once its set has loaded.
-fn current_level_key(
+/// The level being played: its save key (see [`level_key`]) and its entry in the level set,
+/// once the set has loaded.
+fn current_level<'a>(
     current: Option<&CurrentLevel>,
     sets: Option<&LevelSets>,
-    set_assets: Option<&Assets<LevelSet>>,
-) -> Option<String> {
+    set_assets: Option<&'a Assets<LevelSet>>,
+) -> Option<(String, &'a LevelEntry)> {
     let (current, sets, set_assets) = (current?, sets?, set_assets?);
-    let file = set_assets
+    let entry = set_assets
         .get(sets.0.get(&current.mini_game)?)?
         .levels
         .get(current.index)?;
-    Some(level_key(current.mini_game, file))
-}
-
-/// When an attempt starts, remembers the level's time limit in the save, so its records can
-/// show time taken. Mostly for saves made before limits were kept; wins note it too.
-fn note_time_limit(
-    run: Res<Run>,
-    current: Option<Res<CurrentLevel>>,
-    sets: Option<Res<LevelSets>>,
-    set_assets: Option<Res<Assets<LevelSet>>>,
-    save: Option<ResMut<Save>>,
-) {
-    let (Some(mut save), Some(key)) = (
-        save,
-        current_level_key(current.as_deref(), sets.as_deref(), set_assets.as_deref()),
-    ) else {
-        return;
-    };
-    // Only mark the save changed (which rewrites the file) when something was filled in.
-    if save
-        .bypass_change_detection()
-        .0
-        .note_time_limit(&key, run.0.time_limit)
-    {
-        save.set_changed();
-    }
+    Some((level_key(current.mini_game, &entry.file), entry))
 }
 
 /// On reaching the results screen after a win: save the stars, bests and top-ten entry for
@@ -342,13 +324,12 @@ pub fn record_win_once(
         info!("Won, but no profile is active, so nothing was recorded");
         return;
     };
-    let Some(key) = current_level_key(current.as_deref(), sets.as_deref(), set_assets.as_deref())
+    let Some((key, _)) = current_level(current.as_deref(), sets.as_deref(), set_assets.as_deref())
     else {
         return;
     };
     let goals = goals.map(|goals| goals.0).unwrap_or_default();
     let report = save.0.record_win(&key, &profile, goals, time_left, coins);
-    save.0.note_time_limit(&key, run.0.time_limit);
     commands.insert_resource(LastWin {
         report,
         level_key: key,
@@ -557,7 +538,7 @@ mod tests {
             .world_mut()
             .resource_mut::<Assets<LevelSet>>()
             .add(LevelSet {
-                levels: vec!["a.map".into(), "b.map".into()],
+                levels: vec![LevelEntry::test("a.map"), LevelEntry::test("b.map")],
             });
         let mut sets = LevelSets::default();
         sets.0.insert(MiniGameKind::Original, set);
@@ -670,24 +651,26 @@ mod tests {
     }
 
     #[test]
-    fn a_first_win_keeps_the_time_limit() {
-        let (mut app, ball) = app_recording(Some("Sam"));
-        win(&mut app, ball);
-        let level = &app.world().resource::<Save>().0.levels["original/a.map"];
-        // `app_recording` runs a 60-second level.
-        assert_eq!(level.time_limit, Some(60.0));
-    }
-
-    #[test]
-    fn starting_a_level_fills_in_old_saves_time_limit() {
-        let mut app = app_with_set(0);
-        let mut save = app.world_mut().resource_mut::<Save>();
-        save.0.add_profile("Sam").unwrap();
-        save.0.record_win("original/a.map", "Sam", GOALS, 20.0, 0);
-        app.insert_resource(Run(RunState::new(45.0, 0)));
-        app.update();
-        let level = &app.world().resource::<Save>().0.levels["original/a.map"];
-        assert_eq!(level.time_limit, Some(45.0));
+    fn a_run_starts_with_the_sets_settings() {
+        let entry = LevelEntry {
+            file: "b.map".into(),
+            title: "Bee".into(),
+            time_limit: 45.0,
+            coins_required: 2,
+            stars: StarGoals {
+                coins: 3,
+                time: 28.0,
+                time_hard: 36.0,
+            },
+        };
+        let mut world = World::new();
+        start_attempt(&mut world.commands(), &entry);
+        world.flush();
+        let run = &world.resource::<Run>().0;
+        assert_eq!((run.time_limit, run.time_left), (45.0, 45.0));
+        assert_eq!(run.coins_required, 2);
+        assert_eq!(world.resource::<LevelGoals>().0, entry.stars);
+        assert_eq!(world.resource::<LevelTitle>().0, "Bee");
     }
 
     #[test]

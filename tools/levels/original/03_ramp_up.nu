@@ -3,14 +3,9 @@
 use ../../brush.nu *
 
 map [
+    # The level's rules (title, time limit, coins, star goals) live in its set.ron entry.
     (entity worldspawn {
         mapversion: 220
-        title: "Ramp Up"
-        time_limit: 60
-        coins_required: 3
-        star_coins: 4
-        star_time: 35
-        star_time_hard: 46
     } [
         # Lower floor, walled except where the ramp leaves it.
         (box [0 -160 -16] [448 160 0] floor)
