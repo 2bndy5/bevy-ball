@@ -13,10 +13,6 @@ Format: `- [ ] **area**: problem — where — (found in)`.
 - [ ] **comments**: `ball.rs` says colliders arrive "a few frames after" the meshes; really the
   scene loads asynchronously and a later system adds the colliders — `src/ball.rs`, above
   `spawn_balls` — (M1–3 review)
-- [ ] **levels**: shipped `fall_zone`s (about -8 m) never fire, because the fell-below check
-  (lowest point minus `FALL_MARGIN` = 3 m) ends the run first. Raise them to just under the
-  floors, or document them as examples — `assets/levels/original/*`, `tools/levels/original/*`
-  — (M1–3 review)
 - [ ] **ci**: `release.yml` reads Cargo.lock with `open Cargo.lock | from toml`; use
   `open --raw` like the `nurfile` for consistency — `.github/workflows/release.yml` — (M1–3
   review)
@@ -31,7 +27,9 @@ Format: `- [ ] **area**: problem — where — (found in)`.
   review)
 - [ ] **loading**: if `set.ron` fails to load, the app sits in `AppState::Loading` on a black
   screen with no message — `src/level/mod.rs` — (M1–3 review)
-- [ ] **levels**: `measure_level` doesn't check for `LevelRoot`, so a future non-level scene with
-  colliders would overwrite `LevelBounds` — `src/level/mod.rs` — (M1–3 review)
 
 ## Done
+
+- [x] **levels**: shipped `fall_zone`s never fired (the fell-below check ended the run first);
+  raised to just under the floors — fixed in f412cb4 (M4 task 1)
+- [x] **levels**: `measure_level` now ignores non-level scenes — fixed in f412cb4 (M4 task 1)
