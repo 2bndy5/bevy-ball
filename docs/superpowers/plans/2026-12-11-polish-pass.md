@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Colour the buttons by role, move level settings into the level set (so level select can show star goals), stop the ball popping at floor joins, and clear the phone and menu backlog items.
+**Goal:** Colour the buttons by role, make a locked goal see-through, move level settings into the level set (so level select can show star goals), stop the ball popping at floor joins, and clear the phone and menu backlog items.
 
 **Architecture:**
 - A `ButtonRole` component colours buttons through the existing focus-highlight system.
@@ -224,7 +224,32 @@
 - [ ] **Step 4: Run** `cargo test --lib` → PASS.
 - [ ] **Step 5: Commit** `fix: Back cancels a profile delete, and focus lands sensibly after one`.
 
-### Task 7: Backlog bookkeeping and the final check
+### Task 7: A locked goal looks like a ghost
+
+The owner asked for this after the design: while the goal is closed, it is semi-transparent.
+When it opens it is solid, as today. The beacon keeps its red/green light.
+
+**Files:**
+- Modify: `src/minigames/original/mod.rs` (`show_goal_lock`, plus the level-ready step that sets up the ghost material)
+
+**Interfaces:**
+- Consumes: `Goal`, the goal brush meshes (children of the `Goal` entity, each with a `MeshMaterial3d<StandardMaterial>` from bevy_trenchbroom), `Run::goal_unlocked`.
+- Produces: `#[derive(Component)] struct GoalLook { solid: Handle<StandardMaterial>, ghost: Handle<StandardMaterial> }` on each goal mesh entity.
+
+- [ ] **Step 1: Write the failing test** `locked_goal_is_a_ghost`:
+  - **Setup:** a headless app with `AssetPlugin` and `init_asset::<StandardMaterial>()`, a `Goal` entity with a child holding `MeshMaterial3d(solid)` (an opaque `StandardMaterial`), and a `Run` needing 1 coin.
+  - **Locked:** after the set-up step and an update, the child's material is not `solid`. Its asset has `alpha_mode == AlphaMode::Blend` and `base_color.alpha()` at or below 0.5.
+  - **Open:** after `run.0.collect(1)` and an update, the child's material is `solid` again.
+  - **Shared texture:** the `solid` asset itself is unchanged (it's opaque, with alpha 1).
+- [ ] **Step 2: Run** → FAIL.
+- [ ] **Step 3: Implement**:
+  - When the level is ready (in `start_run`'s goal loop, or an observer on `SceneCollidersReady` after it), give each goal mesh descendant a `GoalLook`. Its `ghost` is a clone of the solid material with `alpha_mode: AlphaMode::Blend` and the base colour's alpha at `0.35`, added as a new asset. Never mutate the shared one: other brushes with the same texture would turn see-through too.
+  - `show_goal_lock` also swaps each `GoalLook` entity's `MeshMaterial3d` to `ghost` or `solid`.
+  - A comment explains Bevy's alpha modes (`Opaque`, `Blend`) and why blended meshes are sorted and drawn after opaque ones.
+- [ ] **Step 4: Run** `cargo test --lib` → PASS. In `cargo run`, check the goal is see-through until enough coins are collected, then solid.
+- [ ] **Step 5: Commit** `feat: a locked goal is see-through`.
+
+### Task 8: Backlog bookkeeping and the final check
 
 **Files:**
 - Modify: `docs/backlog.md`, `README.md` (the dev section mentions tuning in maps, if so)

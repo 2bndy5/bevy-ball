@@ -52,7 +52,9 @@ goes fullscreen and landscape, and the screen stays awake. Before the Android bu
    - Focus goes somewhere sensible after a delete is confirmed or cancelled.
    - A level with no star goals can't award free stars. This is now enforced by the set: each
      entry must have goals, and the checker validates them.
-6. **Backlog bookkeeping:**
+6. **A locked goal looks like a ghost.** While the goal is closed it is semi-transparent; once
+   enough coins are collected it is solid. (Added by the owner after the design was approved.)
+7. **Backlog bookkeeping:**
    - Close the owner's phone check, with the results above.
    - Add "tilt feel per level" (sensitivity could become a level setting) as an open item.
    - Move each fixed item to Done.
