@@ -13,7 +13,7 @@ use bevy::{
 use bevy_trenchbroom::{physics::SceneCollidersReady, prelude::*};
 use serde::Deserialize;
 
-use crate::{minigames::MiniGameKind, state::AppState};
+use crate::{minigames::MiniGameKind, progress::StarGoals, state::AppState};
 
 pub mod entities;
 #[cfg(test)]
@@ -27,8 +27,45 @@ pub const MAP_UNITS_PER_METRE: f32 = 64.0;
 /// The levels of one mini-game, in play order, read from `levels/<mini_game_key>/set.ron`.
 #[derive(Asset, TypePath, Deserialize, Debug, Clone)]
 pub struct LevelSet {
-    /// Map file names, relative to the set file's folder.
-    pub levels: Vec<String>,
+    pub levels: Vec<LevelEntry>,
+}
+
+/// One level in a [`LevelSet`]: its map, and the rules of playing it.
+///
+/// The map (made in TrenchBroom) holds only the geometry and entities; the tuning lives here,
+/// so the menus can show a level's goals without loading its map. Every field is required:
+/// a missing star goal is a load error, never a goal of 0 (which would give the star away).
+#[derive(Deserialize, Debug, Clone, PartialEq)]
+pub struct LevelEntry {
+    /// The map file, relative to the set file's folder.
+    pub file: String,
+    /// The level's name, shown in the menus and when it starts.
+    pub title: String,
+    /// Seconds allowed to reach the goal.
+    pub time_limit: f32,
+    /// Coins needed before the goal opens.
+    pub coins_required: u32,
+    /// What earns each of the level's three stars.
+    pub stars: StarGoals,
+}
+
+#[cfg(test)]
+impl LevelEntry {
+    /// An entry for tests: named after its file, 60 seconds, no coins needed, and star goals
+    /// of 0 coins, 10 s left and 50 s left.
+    pub fn test(file: &str) -> Self {
+        Self {
+            file: file.to_string(),
+            title: display_name(file),
+            time_limit: 60.0,
+            coins_required: 0,
+            stars: StarGoals {
+                coins: 0,
+                time: 10.0,
+                time_hard: 50.0,
+            },
+        }
+    }
 }
 
 /// The asset path of a mini-game's level set.
@@ -79,7 +116,7 @@ pub fn spawn_level(
     current: CurrentLevel,
 ) -> Option<Entity> {
     let set = set_assets.get(sets.0.get(&current.mini_game)?)?;
-    let file = set.levels.get(current.index)?;
+    let file = &set.levels.get(current.index)?.file;
     let root = commands
         .spawn((
             Name::new(format!("Level {file}")),
@@ -335,6 +372,33 @@ fn measure_level(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const BRIDGE: &str = r#"(levels: [
+        (file: "02_narrow_bridge.map", title: "Narrow Bridge", time_limit: 45.0,
+         coins_required: 2, stars: (coins: 3, time: 28.0, time_hard: 36.0)),
+    ])"#;
+
+    #[test]
+    fn set_entries_need_every_star_goal() {
+        let set: LevelSet = ron::from_str(BRIDGE).unwrap();
+        assert_eq!(
+            set.levels,
+            vec![LevelEntry {
+                file: "02_narrow_bridge.map".into(),
+                title: "Narrow Bridge".into(),
+                time_limit: 45.0,
+                coins_required: 2,
+                stars: StarGoals {
+                    coins: 3,
+                    time: 28.0,
+                    time_hard: 36.0,
+                },
+            }]
+        );
+        // A missing goal must not quietly read as 0 (which would hand out the star).
+        let missing = BRIDGE.replace(", time_hard: 36.0", "");
+        assert!(ron::from_str::<LevelSet>(&missing).is_err());
+    }
 
     #[test]
     fn display_name_prettifies_level_files() {

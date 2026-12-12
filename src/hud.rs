@@ -16,7 +16,7 @@ use crate::{
     progress::star_count,
     save::Save,
     state::MiniGame,
-    ui::{DefaultFocus, TEXT, button, coloured_label, label, tap_button},
+    ui::{ButtonRole, DefaultFocus, TEXT, button, coloured_label, label, tap_button},
 };
 
 /// Seconds shown with one decimal, rounded *down* so "0.0" only shows when time is really up.
@@ -25,13 +25,11 @@ pub fn format_time(seconds: f32) -> String {
     format!("{tenths:.1}")
 }
 
-/// A run's time taken (see [`crate::progress::LevelRecord::elapsed`]) for lists of records, or
-/// "-" when the level's time limit isn't known yet. Includes the unit ("15.0 s").
-pub fn format_elapsed(time_limit: Option<f32>, time_left: f32) -> String {
-    match time_limit {
-        Some(limit) => format!("{} s", format_time(limit - time_left)),
-        None => "-".to_string(),
-    }
+/// How long a run took, given the level's time limit and the seconds it had left, with its
+/// unit ("15.0 s"). Records keep the time *left* (that's what star goals measure); players
+/// read a time taken more easily.
+pub fn format_elapsed(time_limit: f32, time_left: f32) -> String {
+    format!("{} s", format_time(time_limit - time_left))
 }
 
 /// Which piece of the HUD a text is, so one system can update them all.
@@ -114,8 +112,16 @@ fn spawn_hud(mut commands: Commands) {
                         },
                         children![
                             // Tap-only (see `tap_button`): a gamepad's South must not quit.
-                            (tap_button("Calibrate", Calibrate), HudCalibrateButton),
-                            (tap_button("Menu", BackToMenu), HudMenuButton),
+                            (
+                                tap_button("Calibrate", Calibrate),
+                                ButtonRole::Menu,
+                                HudCalibrateButton,
+                            ),
+                            (
+                                tap_button("Menu", BackToMenu),
+                                ButtonRole::Menu,
+                                HudMenuButton
+                            ),
                         ],
                     ),
                 ],
@@ -151,7 +157,7 @@ fn spawn_hud(mut commands: Commands) {
             children![
                 (CalibrationPromptText, label("", 32.0)),
                 // Tap-only like the HUD buttons; skips the rest of the wait.
-                tap_button("Set level now", SetLevelNow),
+                (tap_button("Set level now", SetLevelNow), ButtonRole::Menu),
             ],
         )],
     ));
@@ -282,7 +288,7 @@ fn spawn_results(
             "Goal!".to_string(),
             format!(
                 "Time {}  ({} s to spare)  -  {coins} coins",
-                format_elapsed(run.as_ref().map(|run| run.0.time_limit), time_left),
+                format_elapsed(run.as_ref().map_or(0.0, |run| run.0.time_limit), time_left),
                 format_time(time_left)
             ),
         ),
@@ -293,9 +299,10 @@ fn spawn_results(
     let top_ten = last_win
         .as_ref()
         .and_then(|win| save.0.levels.get(&win.level_key))
-        .map(|level| (level.top_ten.clone(), level.time_limit))
+        .map(|level| level.top_ten.clone())
         .unwrap_or_default();
-    let (top_ten, time_limit) = top_ten;
+    // Every top-ten run is on this level, so all share the time limit of this run.
+    let time_limit = run.as_ref().map_or(0.0, |run| run.0.time_limit);
 
     let panel = commands
         .spawn((
@@ -396,12 +403,20 @@ fn spawn_results(
                 // Focus starts on Next after a win, Retry after a loss, so Enter / gamepad
                 // South does the obvious thing.
                 if won {
-                    buttons.spawn((button("Next  (Enter)", NextLevel), DefaultFocus));
-                    buttons.spawn(button("Retry  (R)", RetryLevel));
+                    buttons.spawn((
+                        button("Next  (Enter)", NextLevel),
+                        ButtonRole::Go,
+                        DefaultFocus,
+                    ));
+                    buttons.spawn((button("Retry  (R)", RetryLevel), ButtonRole::Redo));
                 } else {
-                    buttons.spawn((button("Retry  (Enter / R)", RetryLevel), DefaultFocus));
+                    buttons.spawn((
+                        button("Retry  (Enter / R)", RetryLevel),
+                        ButtonRole::Redo,
+                        DefaultFocus,
+                    ));
                 }
-                buttons.spawn(button("Menu  (Esc)", BackToMenu));
+                buttons.spawn((button("Menu  (Esc)", BackToMenu), ButtonRole::Menu));
             });
     });
 }
@@ -464,8 +479,7 @@ mod tests {
 
     #[test]
     fn elapsed_format() {
-        assert_eq!(format_elapsed(Some(60.0), 44.95), "15.0 s");
-        assert_eq!(format_elapsed(None, 44.95), "-");
+        assert_eq!(format_elapsed(60.0, 44.95), "15.0 s");
     }
 
     #[test]

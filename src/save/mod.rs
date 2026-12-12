@@ -130,7 +130,9 @@ mod tests {
     }
 
     #[test]
-    fn saves_from_before_time_limits_still_load() {
+    fn saves_with_a_time_limit_still_load() {
+        // Saves from the previous build kept each level's time limit in its record; it now
+        // comes from the level set, and the extra field is ignored.
         let mut data = SaveData::default();
         data.add_profile("Sam").unwrap();
         data.record_win(
@@ -140,11 +142,8 @@ mod tests {
             36.5,
             3,
         );
-        let old: String = to_ron(&data)
-            .lines()
-            .filter(|line| !line.contains("time_limit"))
-            .collect::<Vec<_>>()
-            .join("\n");
+        let old = to_ron(&data).replace("per_profile:", "time_limit: Some(60.0), per_profile:");
+        assert!(old.contains("time_limit"));
         assert_eq!(parse(&old), Ok(data));
     }
 

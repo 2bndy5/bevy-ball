@@ -4,12 +4,6 @@
 {
 "classname" "worldspawn"
 "mapversion" "220"
-"title" "First Roll"
-"time_limit" "60"
-"coins_required" "2"
-"star_coins" "3"
-"star_time" "48"
-"star_time_hard" "53"
 {
 ( 0 -128 -16 ) ( 0 128 -16 ) ( 0 -128 0 ) floor [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1 0 0 0
 ( 640 -128 -16 ) ( 640 -128 0 ) ( 640 128 -16 ) floor [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1 0 0 0

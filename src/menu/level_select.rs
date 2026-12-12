@@ -4,14 +4,14 @@ use bevy::prelude::*;
 
 use super::{PlayLevel, ShowScreen, screen_root};
 use crate::{
-    hud::format_elapsed,
+    hud::format_time,
     input::{MotionChoice, MotionReading, motion_wanted},
-    level::{CurrentLevel, LevelSet, LevelSets, display_name},
+    level::{CurrentLevel, LevelEntry, LevelSet, LevelSets},
     minigames::MiniGameKind,
     progress::level_key,
     save::Save,
     state::MenuScreen,
-    ui::{DefaultFocus, button, button_with, label, stars_text},
+    ui::{ButtonRole, DefaultFocus, button, button_with, label},
 };
 
 /// Tags a level button with the level it plays (so tests can find it).
@@ -26,6 +26,10 @@ pub struct MotionToggleButton;
 #[derive(Component, Debug)]
 pub struct MotionToggle;
 
+/// Marks level select's row of Stats / Change profile / Motion buttons.
+#[derive(Component, Debug)]
+pub struct LevelSelectActions;
+
 /// Flip motion control on or off.
 #[derive(Event, Debug, Clone, Copy, Default)]
 pub struct ToggleMotion;
@@ -36,7 +40,43 @@ fn motion_label(on: bool) -> String {
 
 pub(super) fn build(app: &mut App) {
     app.add_systems(OnEnter(MenuScreen::LevelSelect), spawn)
+        .add_systems(
+            Update,
+            add_motion_toggle
+                .run_if(in_state(MenuScreen::LevelSelect))
+                .run_if(resource_changed::<MotionReading>),
+        )
         .add_observer(toggle_motion);
+}
+
+/// The Motion On/Off button.
+fn motion_toggle_button(choice: MotionChoice, reading: &MotionReading) -> impl Bundle {
+    let on = motion_wanted(choice, reading);
+    (
+        button_with((label(motion_label(on), 26.0), MotionToggle), ToggleMotion),
+        MotionToggleButton,
+        ButtonRole::Menu,
+    )
+}
+
+/// A phone's browser only reports that it has motion sensors with its first reading, which can
+/// come after level select is already showing. This adds the Motion button then, instead of
+/// waiting for the screen to be rebuilt.
+fn add_motion_toggle(
+    mut commands: Commands,
+    reading: Res<MotionReading>,
+    choice: Res<MotionChoice>,
+    rows: Query<Entity, With<LevelSelectActions>>,
+    toggles: Query<(), With<MotionToggleButton>>,
+) {
+    if !reading.available || !toggles.is_empty() {
+        return;
+    }
+    for row in &rows {
+        commands
+            .entity(row)
+            .with_child(motion_toggle_button(*choice, &reading));
+    }
 }
 
 /// Flips motion on or off. The choice is explicit from now on (no longer `Auto`), and the
@@ -56,6 +96,26 @@ fn toggle_motion(
     for mut text in &mut labels {
         text.0 = motion_label(on);
     }
+}
+
+/// A level's three star goals for its tile, each marked if earned, e.g.
+/// `[*] 3 coins  [*] in 17 s  [ ] in 9 s`. Goals are kept as seconds *left*; the tile shows
+/// the time to finish within, to match the times taken shown everywhere else.
+fn goals_text(entry: &LevelEntry, earned: [bool; 3]) -> String {
+    let mark = |i: usize| if earned[i] { "[*]" } else { "[ ]" };
+    let within = |left: f32| {
+        let time = format_time(entry.time_limit - left);
+        time.strip_suffix(".0").map(str::to_string).unwrap_or(time)
+    };
+    format!(
+        "{} {} coins  {} in {} s  {} in {} s",
+        mark(0),
+        entry.stars.coins,
+        mark(1),
+        within(entry.stars.time),
+        mark(2),
+        within(entry.stars.time_hard),
+    )
 }
 
 fn spawn(
@@ -92,31 +152,19 @@ fn spawn(
                 ..default()
             })
             .with_children(|grid| {
-                for (index, file) in set.levels.iter().enumerate() {
-                    let level_record = save.0.levels.get(&level_key(kind, file));
+                for (index, entry) in set.levels.iter().enumerate() {
+                    let level_record = save.0.levels.get(&level_key(kind, &entry.file));
                     let record = profile
                         .as_ref()
                         .and_then(|profile| level_record?.per_profile.get(profile));
-                    let detail = match record {
-                        Some(record) => format!(
-                            "{}  best {}",
-                            stars_text(record.stars),
-                            format_elapsed(
-                                level_record.and_then(|level| level.time_limit),
-                                record.best_time_left
-                            )
-                        ),
-                        None => format!("{}  not won yet", stars_text([false; 3])),
-                    };
+                    let earned = record.map_or([false; 3], |record| record.stars);
+                    let detail = goals_text(entry, earned);
                     let level = CurrentLevel {
                         mini_game: kind,
                         index,
                     };
                     let mut button = grid.spawn((
-                        button(
-                            format!("{}\n{detail}", display_name(file)),
-                            PlayLevel(level),
-                        ),
+                        button(format!("{}\n{detail}", entry.title), PlayLevel(level)),
                         LevelButton(level),
                     ));
                     if first {
@@ -134,20 +182,25 @@ fn spawn(
     };
     commands.entity(root).with_children(|root| {
         root.spawn(label(footer, 24.0));
-        root.spawn(Node {
-            column_gap: px(16),
-            ..default()
-        })
+        root.spawn((
+            Node {
+                column_gap: px(16),
+                ..default()
+            },
+            LevelSelectActions,
+        ))
         .with_children(|row| {
-            row.spawn(button("Stats", ShowScreen(MenuScreen::Stats)));
-            row.spawn(button("Change profile", ShowScreen(MenuScreen::Profiles)));
+            row.spawn((
+                button("Stats", ShowScreen(MenuScreen::Stats)),
+                ButtonRole::Menu,
+            ));
+            row.spawn((
+                button("Change profile", ShowScreen(MenuScreen::Profiles)),
+                ButtonRole::Menu,
+            ));
             // Only on devices with motion sensors.
             if reading.available {
-                let on = motion_wanted(*choice, &reading);
-                row.spawn((
-                    button_with((label(motion_label(on), 26.0), MotionToggle), ToggleMotion),
-                    MotionToggleButton,
-                ));
+                row.spawn(motion_toggle_button(*choice, &reading));
             }
         });
     });
@@ -158,6 +211,30 @@ mod tests {
     use bevy::ui_widgets::Activate;
 
     use super::*;
+
+    #[test]
+    fn goals_show_coins_and_finish_within_times() {
+        let entry = LevelEntry {
+            stars: crate::progress::StarGoals {
+                coins: 3,
+                time: 28.0,
+                time_hard: 36.0,
+            },
+            time_limit: 45.0,
+            ..LevelEntry::test("b.map")
+        };
+        assert_eq!(
+            goals_text(&entry, [true, true, false]),
+            "[*] 3 coins  [*] in 17 s  [ ] in 9 s"
+        );
+        assert!(goals_text(&entry, [false; 3]).starts_with("[ ] 3 coins"));
+        // Halves keep their decimal.
+        let entry = LevelEntry {
+            time_limit: 45.5,
+            ..entry
+        };
+        assert!(goals_text(&entry, [false; 3]).contains("in 17.5 s"));
+    }
     use crate::{level::CurrentLevel, state::AppState};
 
     #[test]

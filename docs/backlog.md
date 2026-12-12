@@ -20,16 +20,8 @@ Format: `- [ ] **area**: problem — where — (found in)`.
   not the system chain; the input clamp test has no gamepad. Add an ECS test that writes a goal
   contact on the frame the clock empties — `src/minigames/original/`, `src/input.rs` — (M1–3
   review)
-- [ ] **focus**: after confirming or cancelling a profile delete, focus falls to an arbitrary
-  button (often another profile's Delete); give every screen and rebuild an explicit focus
-  target and keep `keep_focus` as a last resort — `src/menu/profiles.rs`, `src/ui.rs` — (M4 review)
 - [ ] **menu**: level select ignores Esc / gamepad East (spec: Back on every screen; it is the
   hub, so confirm the intended target) — `src/menu/mod.rs` `menu_back` — (M4 review)
-- [ ] **menu**: Esc / East can't cancel a pending profile delete when no profile is active;
-  Back should cancel the prompt first — `src/menu/profiles.rs` — (M4 review)
-- [ ] **stars**: a level without star keys awards all three stars on any win (missing goals
-  read as 0); skip or warn when goals are missing — `src/minigames/original/mod.rs`
-  `record_win_once` — (M4 review)
 - [ ] **ui**: non-ASCII profile names show as boxes (built-in font is ASCII-only); filter the
   name box to ASCII or bundle a font (which would also restore ★) — `src/menu/profiles.rs` —
   (M4 review)
@@ -41,18 +33,11 @@ Format: `- [ ] **area**: problem — where — (found in)`.
 - [ ] **input**: two synthetic arrow presses were dropped in the browser pass (right after
   returning from a run; two presses in one burst); check with a real keyboard — `src/ui.rs`
   `navigate` — (M4 task 8). Gamepad pass done by the owner via Steam (XInput): works.
-- [ ] **phone**: owner check on Android (Firefox and Chrome, from the Pages site): the sign of
-  each tilt axis, sensitivity (`sensor_full_tilt`), camera follow (`CameraFollow`), that
-  starting a level goes fullscreen and locks landscape (unverified: the dev browser never
-  settled the request), and that the screen stays on — (M5 task 6)
-- [ ] **phone**: wake lock: a request still pending when the menu opens can leave the screen
-  held on in the menu until the next run; visibility changes outside a run cause one spare
-  request — `src/input/sensors_web.rs` — (M5 review)
-- [ ] **phone**: Retry / Next don't re-request fullscreen and the landscape lock after the player
-  leaves fullscreen (only Play from level select does) — `src/input/sensors_web.rs` — (M5 review)
-- [ ] **phone**: no smoothing of sensor readings; and Firefox Android may not count the tap Bevy
-  handles a frame later as a gesture for fullscreen — decide after the owner's phone check —
-  (M5 review)
+- [ ] **phone**: no smoothing of sensor readings: no jitter seen on the owner's phone, so revisit
+  only if reported; and Firefox Android may not count the tap Bevy handles a frame later as a
+  gesture for fullscreen — (M5 review)
+- [ ] **phone**: tilt feel per level: `sensor_full_tilt` could become a `set.ron` setting —
+  `src/input/`, `assets/levels/*/set.ron` — (owner, M5 phone check)
 - [ ] **layout**: list rows clipped off a short screen (profiles past the 7th on a phone) can
   still get keyboard/gamepad focus while invisible; scroll the focused row into view —
   `src/menu/profiles.rs` — (M5 task 5)
@@ -62,6 +47,17 @@ Format: `- [ ] **area**: problem — where — (found in)`.
 
 ## Done
 
+- [x] **phone**: owner check on Android: tilt directions right, starting a level goes fullscreen and
+  landscape, and fullscreen keeps the screen awake (M5 task 6)
+- [x] **levels**: the ball popped into the air where floor brushes meet (Narrow Bridge and Ramp Up
+  bridge ends); a collision hook drops seam contacts — fixed in d8231e2 (owner, M5 phone check)
+- [x] **phone**: Retry / Next re-request fullscreen and the landscape lock; a wake lock that
+  arrives after the run ended is released, and none is retaken outside a run; the Motion
+  button appears as soon as sensors report — fixed in e6a85b0 (M5 review, owner)
+- [x] **stars**: star goals now live in `set.ron`, where every entry must give all three (a
+  missing one is a load error) — fixed in 5c3b940 (M4 review)
+- [x] **menu**: Esc / East cancels a pending profile delete first, and focus lands on the Delete
+  button (No), the next profile (Yes) or the name box (none left) — fixed in 49d90d3 (M4 review)
 - [x] **layout**: menu screens fit short windows and phones (`UiScale` plus clipped lists) —
   fixed in 1e9aacd (M4 review)
 - [x] **input**: the right stick (camera turn) has the same deadzone as tilt — fixed in 2c60a4e

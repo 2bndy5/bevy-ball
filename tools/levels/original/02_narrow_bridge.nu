@@ -3,14 +3,9 @@
 use ../../brush.nu *
 
 map [
+    # The level's rules (title, time limit, coins, star goals) live in its set.ron entry.
     (entity worldspawn {
         mapversion: 220
-        title: "Narrow Bridge"
-        time_limit: 45
-        coins_required: 2
-        star_coins: 3
-        star_time: 28
-        star_time_hard: 36
     } [
         # Start pad, walled on three sides.
         (box [0 -128 -16] [256 128 0] floor)

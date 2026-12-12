@@ -106,6 +106,8 @@ fn menu_back(
     gamepads: Query<&Gamepad>,
     screen: Res<State<MenuScreen>>,
     save: Res<Save>,
+    pending_delete: Res<profiles::PendingDelete>,
+    mut commands: Commands,
     mut next: ResMut<NextState<MenuScreen>>,
 ) {
     let back = keys.is_some_and(|keys| keys.just_pressed(KeyCode::Escape))
@@ -113,6 +115,12 @@ fn menu_back(
             .iter()
             .any(|pad| pad.just_pressed(GamepadButton::East));
     if !back {
+        return;
+    }
+    // Back answers "no" to a "delete this profile?" question first (focus goes back to the
+    // Delete button, as for "No").
+    if pending_delete.0.is_some() {
+        commands.trigger(profiles::ProfileAction::ConfirmDelete(false));
         return;
     }
     // (The stats screen handles its own Back: it may close a top ten first.)
@@ -163,7 +171,7 @@ mod tests {
     /// The menu with a level set of `levels` for "original" and the given profiles (the
     /// first one active).
     pub(super) fn app_with_levels(levels: &[&str], profiles: &[&str]) -> App {
-        use crate::level::{LevelSet, LevelSets};
+        use crate::level::{LevelEntry, LevelSet, LevelSets};
         let mut app = App::new();
         app.add_plugins((
             MinimalPlugins,
@@ -178,7 +186,7 @@ mod tests {
             .world_mut()
             .resource_mut::<Assets<LevelSet>>()
             .add(LevelSet {
-                levels: levels.iter().map(|file| file.to_string()).collect(),
+                levels: levels.iter().map(|file| LevelEntry::test(file)).collect(),
             });
         let mut sets = LevelSets::default();
         sets.0.insert(MiniGameKind::Original, set);
@@ -391,6 +399,40 @@ mod tests {
         });
         reopen_level_select(&mut app);
         assert_eq!(motion_toggle(&mut app).as_deref(), Some("Motion: Off"));
+    }
+
+    #[test]
+    fn motion_toggle_appears_when_sensors_do() {
+        use crate::input::MotionReading;
+        // On a phone, the first sensor reading can arrive after level select is already up.
+        let mut app = app_with_levels(&["a.map"], &["Ann"]);
+        assert_eq!(motion_toggle(&mut app), None);
+        app.insert_resource(MotionReading {
+            gravity: None,
+            available: true,
+            touch_screen: false,
+            ..default()
+        });
+        app.update();
+        app.update();
+        let toggles = app
+            .world_mut()
+            .query_filtered::<(), With<level_select::MotionToggleButton>>()
+            .iter(app.world())
+            .count();
+        assert_eq!(toggles, 1);
+        // Later readings don't add more.
+        app.world_mut()
+            .resource_mut::<MotionReading>()
+            .set_changed();
+        app.update();
+        app.update();
+        let toggles = app
+            .world_mut()
+            .query_filtered::<(), With<level_select::MotionToggleButton>>()
+            .iter(app.world())
+            .count();
+        assert_eq!(toggles, 1);
     }
 
     #[test]

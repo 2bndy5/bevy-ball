@@ -85,19 +85,6 @@ pub struct LevelRecord {
     pub per_profile: BTreeMap<String, ProfileLevel>,
     /// The best runs by anyone, best first; at most [`TOP_TEN`].
     pub top_ten: Vec<TopTenEntry>,
-    /// The level's time limit, to show times as time taken (runs record the time *left*).
-    /// Noted when the level is played (see [`SaveData::note_time_limit`]); `None` in saves made
-    /// before it was kept, until the level is played again. `#[serde(default)]` lets those
-    /// older saves, which lack the field, still load.
-    #[serde(default)]
-    pub time_limit: Option<f32>,
-}
-
-impl LevelRecord {
-    /// How long a run that finished with `time_left` took, if the time limit is known.
-    pub fn elapsed(&self, time_left: f32) -> Option<f32> {
-        self.time_limit.map(|limit| (limit - time_left).max(0.0))
-    }
 }
 
 /// A profile's record on one level. Only wins update it.
@@ -165,19 +152,6 @@ impl fmt::Display for NameError {
 impl SaveData {
     /// Records a win by `profile` on the level saved under `key`: stars (kept from earlier
     /// runs too), bests, and the top ten.
-    /// Remembers a level's time limit, for [`LevelRecord::elapsed`]. Only for levels that
-    /// already have records (an unplayed level has no times to show). Returns whether anything
-    /// changed, so callers can avoid rewriting the save file for nothing.
-    pub fn note_time_limit(&mut self, key: &str, time_limit: f32) -> bool {
-        match self.levels.get_mut(key) {
-            Some(level) if level.time_limit != Some(time_limit) => {
-                level.time_limit = Some(time_limit);
-                true
-            }
-            _ => false,
-        }
-    }
-
     pub fn record_win(
         &mut self,
         key: &str,
@@ -292,23 +266,6 @@ mod tests {
         time_hard: 35.0,
     };
     const KEY: &str = "original/01_first_roll.map";
-
-    #[test]
-    fn noting_the_time_limit_gives_elapsed_times() {
-        let mut save = SaveData::default();
-        save.record_win(KEY, "Sam", GOALS, 45.0, 3);
-        assert_eq!(save.levels[KEY].elapsed(45.0), None, "limit not known yet");
-        assert!(save.note_time_limit(KEY, 60.0));
-        assert_eq!(save.levels[KEY].elapsed(45.0), Some(15.0));
-        assert!(!save.note_time_limit(KEY, 60.0), "already noted");
-    }
-
-    #[test]
-    fn noting_the_time_limit_skips_unplayed_levels() {
-        let mut save = SaveData::default();
-        assert!(!save.note_time_limit(KEY, 60.0));
-        assert!(save.levels.is_empty());
-    }
 
     #[test]
     fn stars_need_each_threshold_exactly() {

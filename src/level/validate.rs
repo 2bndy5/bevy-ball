@@ -6,7 +6,7 @@ use std::{fs, path::Path};
 
 use quake_map::{Brush, Entity, QuakeMap};
 
-use super::LevelSet;
+use super::{LevelEntry, LevelSet};
 use crate::minigames::MiniGameKind;
 
 fn property<'a>(entity: &'a Entity, key: &str) -> Option<&'a str> {
@@ -99,7 +99,7 @@ fn check_star_goals(
     Ok(())
 }
 
-fn check_level(map: &QuakeMap, context: &str) {
+fn check_level(map: &QuakeMap, entry: &LevelEntry, context: &str) {
     let count = |name: &str| map.entities.iter().filter(|e| classname(e) == name).count();
     assert_eq!(count("worldspawn"), 1, "{context}: worldspawn");
     assert_eq!(count("ball_start"), 1, "{context}: ball_start");
@@ -110,14 +110,8 @@ fn check_level(map: &QuakeMap, context: &str) {
         "{context}: needs a goal with at least one brush"
     );
 
-    let worldspawn = map
-        .entities
-        .iter()
-        .find(|e| classname(e) == "worldspawn")
-        .unwrap();
-    let coins_required: u32 = property(worldspawn, "coins_required")
-        .map(|v| v.parse().expect("coins_required is a number"))
-        .unwrap_or(0);
+    // The level's rules come from its set entry; check them against what the map holds.
+    let coins_required = entry.coins_required;
     let coins_available: u32 = map
         .entities
         .iter()
@@ -132,26 +126,15 @@ fn check_level(map: &QuakeMap, context: &str) {
         coins_required <= coins_available,
         "{context}: needs {coins_required} coins but only {coins_available} exist"
     );
-    let time_limit: f32 = property(worldspawn, "time_limit")
-        .map(|v| v.parse().expect("time_limit is a number"))
-        .unwrap_or(60.0);
+    let time_limit = entry.time_limit;
     assert!(time_limit > 0.0, "{context}: time_limit must be positive");
-    // A missing star key reads as 0, which fails the check: every level needs all three.
-    let number = |key: &str| -> f32 {
-        property(worldspawn, key)
-            .map(|v| {
-                v.parse()
-                    .unwrap_or_else(|_| panic!("{context}: {key} is a number"))
-            })
-            .unwrap_or(0.0)
-    };
     if let Err(problem) = check_star_goals(
         coins_required,
         coins_available,
         time_limit,
-        number("star_coins") as u32,
-        number("star_time"),
-        number("star_time_hard"),
+        entry.stars.coins,
+        entry.stars.time,
+        entry.stars.time_hard,
     ) {
         panic!("{context}: {problem}");
     }
@@ -174,11 +157,11 @@ fn every_shipped_level_is_valid() {
         )
         .unwrap_or_else(|e| panic!("{set_path:?}: {e}"));
         assert!(!set.levels.is_empty(), "{set_path:?} lists no levels");
-        for file in &set.levels {
-            let path = dir.join(file);
+        for entry in &set.levels {
+            let path = dir.join(&entry.file);
             let mut reader = fs::File::open(&path).unwrap_or_else(|e| panic!("{path:?}: {e}"));
             let map = quake_map::parse(&mut reader).unwrap_or_else(|e| panic!("{path:?}: {e}"));
-            check_level(&map, &path.display().to_string());
+            check_level(&map, entry, &path.display().to_string());
         }
     }
 }

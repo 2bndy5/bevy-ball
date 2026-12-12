@@ -4,12 +4,6 @@
 {
 "classname" "worldspawn"
 "mapversion" "220"
-"title" "Corner"
-"time_limit" "60"
-"coins_required" "3"
-"star_coins" "4"
-"star_time" "29"
-"star_time_hard" "43"
 {
 ( 0 -128 -16 ) ( 0 128 -16 ) ( 0 -128 0 ) floor [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1 0 0 0
 ( 896 -128 -16 ) ( 896 -128 0 ) ( 896 128 -16 ) floor [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1 0 0 0

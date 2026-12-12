@@ -19,7 +19,7 @@ use crate::{
     progress::MAX_NAME_LEN,
     save::{Save, SaveNotice},
     state::MenuScreen,
-    ui::{DefaultFocus, Focusable, button, coloured_label, label},
+    ui::{ButtonRole, DefaultFocus, Focusable, button, coloured_label, label},
 };
 
 /// Everything a button on this screen can do. It's both the event the button triggers and a
@@ -38,9 +38,25 @@ pub enum ProfileAction {
     QuickAdd,
 }
 
-/// The profile waiting for a yes/no before it's deleted.
+/// The profile waiting for a yes/no before it's deleted. (Back cancels it: see
+/// `super::menu_back`.)
 #[derive(Resource, Default)]
-struct PendingDelete(Option<usize>);
+pub(super) struct PendingDelete(pub(super) Option<usize>);
+
+/// Where focus goes once the list is rebuilt after a delete question is answered, so a
+/// gamepad or keyboard player isn't left on nothing (or thrown back to the top).
+#[derive(Resource, Default)]
+struct FocusAfterRebuild(Option<FocusTarget>);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FocusTarget {
+    /// Profile `n`'s name button (clamped to the last profile).
+    Select(usize),
+    /// Profile `n`'s Delete button.
+    Delete(usize),
+    /// The name box (when no profiles are left).
+    NameBox,
+}
 
 /// Where the profile rows go.
 #[derive(Component)]
@@ -58,6 +74,7 @@ const ERROR: Color = Color::srgb(1.0, 0.55, 0.45);
 
 pub(super) fn build(app: &mut App) {
     app.init_resource::<PendingDelete>()
+        .init_resource::<FocusAfterRebuild>()
         .add_observer(on_action)
         .add_systems(OnEnter(MenuScreen::Profiles), spawn)
         .add_systems(
@@ -131,10 +148,13 @@ fn spawn(mut commands: Commands, notice: Option<Res<SaveNotice>>) {
                         BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.4)),
                         BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.3)),
                     ),
-                    action_button("Add", ProfileAction::Add),
+                    (action_button("Add", ProfileAction::Add), ButtonRole::Go),
                 ],
             ),
-            action_button("Quick add", ProfileAction::QuickAdd),
+            (
+                action_button("Quick add", ProfileAction::QuickAdd),
+                ButtonRole::Go
+            ),
             (ProfileError, coloured_label("", 22.0, ERROR)),
             (
                 coloured_label(notice, 20.0, ERROR),
@@ -152,7 +172,9 @@ fn spawn(mut commands: Commands, notice: Option<Res<SaveNotice>>) {
 fn rebuild_list(
     save: Res<Save>,
     pending: Res<PendingDelete>,
+    mut after: ResMut<FocusAfterRebuild>,
     lists: Query<(Entity, Ref<ProfileList>)>,
+    name_boxes: Query<Entity, With<NameBox>>,
     mut focus: ResMut<InputFocus>,
     mut commands: Commands,
 ) {
@@ -169,6 +191,17 @@ fn rebuild_list(
         .as_ref()
         .and_then(|active| save.0.profiles.iter().position(|name| name == active))
         .unwrap_or(0);
+    let navigated = bevy::input_focus::FocusCause::Navigated;
+    let target = after.0.take().map(|target| match target {
+        _ if save.0.profiles.is_empty() => FocusTarget::NameBox,
+        FocusTarget::Select(i) => FocusTarget::Select(i.min(save.0.profiles.len() - 1)),
+        other => other,
+    });
+    if target == Some(FocusTarget::NameBox)
+        && let Ok(name_box) = name_boxes.single()
+    {
+        focus.set(name_box, navigated);
+    }
     commands.entity(list).despawn_related::<Children>();
     commands.entity(list).with_children(|list| {
         if save.0.profiles.is_empty() {
@@ -186,10 +219,14 @@ fn rebuild_list(
                         format!("Delete {name} and all {name}'s stars?"),
                         24.0,
                     ));
-                    row.spawn(action_button("Yes", ProfileAction::ConfirmDelete(true)));
+                    row.spawn((
+                        action_button("Yes", ProfileAction::ConfirmDelete(true)),
+                        ButtonRole::Redo,
+                    ));
                     // "No" gets focus, so a stray Enter doesn't delete anything.
                     row.spawn((
                         action_button("No", ProfileAction::ConfirmDelete(false)),
+                        ButtonRole::Menu,
                         DefaultFocus,
                     ));
                 });
@@ -203,10 +240,18 @@ fn rebuild_list(
                     .spawn(action_button(text, ProfileAction::Select(i)))
                     .id();
                 // When the screen opens, start on the active profile (else the first).
-                if opening && i == wanted {
-                    focus.set(select, bevy::input_focus::FocusCause::Navigated);
+                if (opening && i == wanted) || target == Some(FocusTarget::Select(i)) {
+                    focus.set(select, navigated);
                 }
-                row.spawn(action_button("Delete", ProfileAction::Delete(i)));
+                let delete = row
+                    .spawn((
+                        action_button("Delete", ProfileAction::Delete(i)),
+                        ButtonRole::Redo,
+                    ))
+                    .id();
+                if target == Some(FocusTarget::Delete(i)) {
+                    focus.set(delete, navigated);
+                }
             });
         }
     });
@@ -232,6 +277,7 @@ fn on_action(
     action: On<ProfileAction>,
     mut save: ResMut<Save>,
     mut pending: ResMut<PendingDelete>,
+    mut after: ResMut<FocusAfterRebuild>,
     mut name_boxes: Query<&mut EditableText, With<NameBox>>,
     mut errors: Query<&mut Text, With<ProfileError>>,
     mut commands: Commands,
@@ -250,13 +296,18 @@ fn on_action(
         }
         ProfileAction::Delete(i) => pending.0 = Some(i),
         ProfileAction::ConfirmDelete(yes) => {
-            if let Some(name) = pending
-                .0
-                .take()
-                .and_then(|i| save.0.profiles.get(i).cloned())
+            let Some(i) = pending.0.take() else {
+                return;
+            };
+            if let Some(name) = save.0.profiles.get(i).cloned()
                 && yes
             {
                 save.0.delete_profile(&name);
+                // The next profile moves up into its place (clamped, or the name box, when
+                // the list is rebuilt).
+                after.0 = Some(FocusTarget::Select(i));
+            } else {
+                after.0 = Some(FocusTarget::Delete(i));
             }
         }
         ProfileAction::Add => {
@@ -456,5 +507,74 @@ mod tests {
         assert_eq!(save.profiles, ["Sam"]);
         assert_eq!(save.active_profile.as_deref(), Some("Sam"));
         assert_eq!(screen(&app), MenuScreen::LevelSelect);
+    }
+
+    /// Presses Esc for one frame.
+    fn press_esc(app: &mut App) {
+        let mut keys = ButtonInput::<KeyCode>::default();
+        keys.press(KeyCode::Escape);
+        app.insert_resource(keys);
+        app.update();
+        app.insert_resource(ButtonInput::<KeyCode>::default());
+        app.update();
+    }
+
+    fn pending_delete(app: &App) -> Option<usize> {
+        app.world().resource::<PendingDelete>().0
+    }
+
+    #[test]
+    fn back_cancels_a_pending_delete() {
+        // No active profile: Back has nowhere to go, but still cancels the question.
+        let mut app = profiles_app(&["Ana"]);
+        press(&mut app, ProfileAction::Delete(0));
+        assert_eq!(pending_delete(&app), Some(0));
+        press_esc(&mut app);
+        assert_eq!(pending_delete(&app), None);
+        assert_eq!(screen(&app), MenuScreen::Profiles);
+        assert_eq!(profiles(&app), ["Ana"]);
+
+        // With an active profile, the first Back only cancels; the next one leaves.
+        let mut app = profiles_app(&["Ana", "Bo"]);
+        app.world_mut().resource_mut::<Save>().0.active_profile = Some("Ana".into());
+        press(&mut app, ProfileAction::Delete(1));
+        press_esc(&mut app);
+        assert_eq!(pending_delete(&app), None);
+        assert_eq!(screen(&app), MenuScreen::Profiles);
+        assert_eq!(profiles(&app), ["Ana", "Bo"]);
+        assert_eq!(focused_action(&app), Some(ProfileAction::Delete(1)));
+        press_esc(&mut app);
+        assert_eq!(screen(&app), MenuScreen::LevelSelect);
+    }
+
+    #[test]
+    fn focus_after_delete_is_sensible() {
+        // "No": back on the Delete button that asked.
+        let mut app = profiles_app(&["A", "B", "C"]);
+        press(&mut app, ProfileAction::Delete(1));
+        press(&mut app, ProfileAction::ConfirmDelete(false));
+        assert_eq!(focused_action(&app), Some(ProfileAction::Delete(1)));
+
+        // "Yes": on the profile that moved up into its place.
+        press(&mut app, ProfileAction::Delete(1));
+        press(&mut app, ProfileAction::ConfirmDelete(true));
+        assert_eq!(profiles(&app), ["A", "C"]);
+        assert_eq!(focused_action(&app), Some(ProfileAction::Select(1)));
+
+        // Deleting the last one: on the new last one.
+        press(&mut app, ProfileAction::Delete(1));
+        press(&mut app, ProfileAction::ConfirmDelete(true));
+        assert_eq!(profiles(&app), ["A"]);
+        assert_eq!(focused_action(&app), Some(ProfileAction::Select(0)));
+
+        // Deleting the only one: on the name box, to type a new one.
+        press(&mut app, ProfileAction::Delete(0));
+        press(&mut app, ProfileAction::ConfirmDelete(true));
+        assert!(profiles(&app).is_empty());
+        let focused = app
+            .world()
+            .resource::<bevy::input_focus::InputFocus>()
+            .get();
+        assert!(focused.is_some_and(|entity| app.world().get::<NameBox>(entity).is_some()));
     }
 }

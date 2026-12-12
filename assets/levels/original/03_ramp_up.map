@@ -4,12 +4,6 @@
 {
 "classname" "worldspawn"
 "mapversion" "220"
-"title" "Ramp Up"
-"time_limit" "60"
-"coins_required" "3"
-"star_coins" "4"
-"star_time" "35"
-"star_time_hard" "46"
 {
 ( 0 -160 -16 ) ( 0 160 -16 ) ( 0 -160 0 ) floor [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1 0 0 0
 ( 448 -160 -16 ) ( 448 -160 0 ) ( 448 160 -16 ) floor [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1 0 0 0

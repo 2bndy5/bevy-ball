@@ -140,20 +140,23 @@ open a level in TrenchBroom (pick the **bevy-ball** game and point its game path
 - **Scale:** 64 map units = 1 metre. The ball's radius is 0.25 m (16 units).
 - **Textures:** `floor`, `wall`, `goal`, and `trigger` (invisible in game).
 - **Entities** (all with properties shown in TrenchBroom):
-  - `worldspawn`: the level's geometry, `title`, `time_limit` (seconds), `coins_required`,
-    and the star goals: `star_coins` (coins for the coin star), `star_time` (seconds left for
-    the time star) and `star_time_hard` (seconds left for the harder time star).
+  - `worldspawn`: the level's geometry.
   - `ball_start`: where the ball starts; its angle is the direction the camera first faces.
   - `coin`: worth `value` coins (default 1).
   - `goal`: a brush entity; rolling into it wins once enough coins are collected.
   - `fall_zone`: a brush entity (texture it `trigger`); touching it means falling off. Falling
     well below the level also counts, so a forgotten fall zone can't trap the player.
 
+A level's rules live in its set's `set.ron` entry, not in the map: `file`, `title`,
+`time_limit` (seconds), `coins_required`, and `stars`: `coins` (coins for the coin star),
+`time` (seconds left for the time star) and `time_hard` (seconds left for the harder one).
+The menus read them from there without loading the map.
+
 The first levels were written as nushell scripts (`tools/levels/`, using `tools/brush.nu`); edit
 either the script (then `nur levels`) or the `.map` in TrenchBroom, but not both. `nur test`
 checks every level in a set: one `ball_start`, a goal, enough coins, well-formed brushes, and
-star goals that can be met (`coins_required` < `star_coins` ≤ the coins in the level, and
-0 < `star_time` < `star_time_hard` < `time_limit`).
+star goals in `set.ron` that can be met (`coins_required` < `stars.coins` ≤ the coins in the
+level, and 0 < `stars.time` < `stars.time_hard` < `time_limit`).
 
 ## License
 

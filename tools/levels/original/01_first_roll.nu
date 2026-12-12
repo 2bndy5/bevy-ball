@@ -3,14 +3,9 @@
 use ../../brush.nu *
 
 map [
+    # The level's rules (title, time limit, coins, star goals) live in its set.ron entry.
     (entity worldspawn {
         mapversion: 220
-        title: "First Roll"
-        time_limit: 60
-        coins_required: 2
-        star_coins: 3
-        star_time: 48
-        star_time_hard: 53
     } [
         (box [0 -128 -16] [640 128 0] floor)       # floor: 10 m long, 4 m wide
         (box [0 -144 -16] [640 -128 16] wall)      # right wall (low, 0.25 m)
