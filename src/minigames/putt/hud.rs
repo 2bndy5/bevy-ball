@@ -152,6 +152,8 @@ fn panel(name: &'static str, phase: PuttPhase) -> impl Bundle {
     (
         Name::new(name),
         DespawnOnExit(phase),
+        // Taps go through to the HUD's Menu button beneath (this panel's buttons still work).
+        Pickable::IGNORE,
         Node {
             // Over the HUD, which stays where it is.
             position_type: PositionType::Absolute,
