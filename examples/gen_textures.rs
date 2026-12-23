@@ -48,6 +48,7 @@ fn main() {
         ("green", bordered([98, 168, 92], [84, 150, 80])),
         ("cup", bordered([34, 38, 34], [22, 24, 22])),
         ("water", ripples([64, 140, 214], [196, 228, 250])),
+        ("glass", bordered([186, 226, 240], [236, 250, 255])),
         // Only seen in TrenchBroom: `trigger` faces are removed when a level loads.
         ("trigger", checker([200, 40, 200], [40, 10, 40], 16)),
     ];

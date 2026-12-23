@@ -56,8 +56,6 @@ Format: `- [ ] **area**: problem — where — (found in)`.
 - [ ] **levels**: on Watermill a full-power putt from the lower green back at the weir can hop the
   low outer wall (2 of 240) —
   `tools/levels/putt/04_watermill.nu` — (putt part 2a review)
-- [ ] **camera**: the wheel's buckets hide the ball for about two seconds as it's lifted —
-  `src/camera.rs` — (putt part 2a)
 - [ ] **tests**: `a_missing_model_is_reported` allows about a second, which a busy CI runner might
   miss: use `update_until`'s limit; and rewrap the long doc comment above
   `start_when_level_sets_load` — `src/level/mod.rs` — (putt part 2a review)

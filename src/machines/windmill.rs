@@ -6,7 +6,7 @@
 use avian3d::prelude::*;
 use bevy::prelude::*;
 
-use super::{MachineModels, ModelParts, water_wheel::Rotor};
+use super::{MachineModels, ModelParts, fade::Fades, water_wheel::Rotor};
 use crate::{ball::GameLayer, level::Windmill};
 
 /// How dense the sails are, for their weight (a ball's is 1).
@@ -41,7 +41,7 @@ fn raise_windmills(
         };
         commands
             .entity(tower)
-            .insert((RigidBody::Static, tower_shape));
+            .insert((RigidBody::Static, tower_shape, Fades::default()));
         if let Some(look) = tower_look {
             commands.entity(tower).with_child(look);
         }

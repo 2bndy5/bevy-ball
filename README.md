@@ -176,6 +176,7 @@ open a level in TrenchBroom (pick the **bevy-ball** game and point its game path
   - `river`: a box-shaped brush entity (texture it `water`) that floats balls along, `speed` metres
     per second the way its `angle` points, and turns water wheels.
   - `water_wheel`: placed by the middle of its axle, over a river flowing the same way.
+  - `glass`: see-through solid blocks, such as a tunnel's lid (texture them `glass`).
   - `windmill`: placed by its sails' axle, 128 units above the green. Balls go through its gateway
     the way its angle points. `speed` is how fast the sails turn, in radians per second. Make the
     gateway's floor fall towards the way out.

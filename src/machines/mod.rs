@@ -6,6 +6,8 @@
 //! are the physics shapes, simple and never drawn; everything else is only for show, so a
 //! prettier model can't change how a machine plays.
 //!
+//! - [`glass`]: see-through blocks, for tunnels' lids.
+//! - [`fade`]: makes a machine see-through while it hides the ball.
 //! - [`river`]: water that floats balls, carries them along and pushes paddles.
 //! - [`water_wheel`]: a wheel the river turns, which lifts balls.
 //! - [`windmill`]: a tower with a gateway, and sails that sweep past it.
@@ -21,6 +23,8 @@ use crate::{ball::BALL_RADIUS, minigames::putt::physics::Resting};
 use river::{Rivers, submerged, water_at};
 use water_wheel::Rotor;
 
+pub mod fade;
+pub mod glass;
 pub mod river;
 #[cfg(test)]
 mod trials;
@@ -68,6 +72,18 @@ impl MachineModels {
     }
 }
 
+/// A see-through copy of `material`, for a level or a model to use instead: other things may
+/// share the original. `alpha` is from 0, invisible, to 1, solid.
+///
+/// By default a material's alpha is ignored. With [`AlphaMode::Blend`] what's behind shows
+/// through; such things are drawn after all the solid ones, farthest first.
+pub fn see_through(material: &StandardMaterial, alpha: f32) -> StandardMaterial {
+    let mut copy = material.clone();
+    copy.alpha_mode = AlphaMode::Blend;
+    copy.base_color.set_alpha(alpha);
+    copy
+}
+
 /// Everything needed to look inside a loaded model.
 #[derive(SystemParam)]
 pub struct ModelParts<'w> {
@@ -94,6 +110,8 @@ impl Plugin for MachinePlugin {
     fn build(&self, app: &mut App) {
         let models = MachineModels::load(app.world().resource::<AssetServer>());
         app.insert_resource(models);
+        fade::build(app);
+        glass::build(app);
         river::build(app);
         water_wheel::build(app);
         windmill::build(app);

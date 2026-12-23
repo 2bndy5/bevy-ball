@@ -5,7 +5,7 @@ use std::f32::consts::FRAC_PI_2;
 use avian3d::prelude::*;
 use bevy::{prelude::*, world_serialization::WorldInstanceReady};
 
-use super::{COLLISION_PREFIX, MachineModels, ModelParts, river::Paddles};
+use super::{COLLISION_PREFIX, MachineModels, ModelParts, fade::Fades, river::Paddles};
 use crate::level::WaterWheel;
 
 /// The part that turns. It's a child of its [`WaterWheel`], which is the axle it hangs on.
@@ -66,7 +66,9 @@ fn hang_wheels(
             rotor.with_child(look);
         }
         let rotor = rotor.id();
-        commands.entity(axle).insert(RigidBody::Static);
+        commands
+            .entity(axle)
+            .insert((RigidBody::Static, Fades::default()));
         commands.spawn((
             RevoluteJoint::new(axle, rotor)
                 .with_local_basis1(facing)
