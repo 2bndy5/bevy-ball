@@ -16,7 +16,7 @@ use crate::{
     progress::{SaveData, Stars, course_key, level_key, star_count},
     save::Save,
     state::MenuScreen,
-    ui::{ButtonRole, DefaultFocus, button, button_with, label, stars_text},
+    ui::{ButtonRole, DefaultFocus, button, button_with, label, scroll_column, stars_text},
 };
 
 /// The table's text size.
@@ -247,16 +247,8 @@ fn spawn(mut commands: Commands, save: Res<Save>, mut view: ResMut<StatsView>) {
             (StatsTotal, label("", 26.0)),
             (
                 StatsContent,
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    align_items: AlignItems::Center,
-                    row_gap: px(6),
-                    // On a short screen the table is cut off at the bottom so Back stays on
-                    // screen (see the profiles list).
-                    min_height: px(0),
-                    overflow: Overflow::clip_y(),
-                    ..default()
-                },
+                // On a short screen the table scrolls, so Back stays on screen.
+                scroll_column(px(6)),
             ),
             (
                 button("Back  (Esc)", ShowScreen(MenuScreen::LevelSelect)),
@@ -387,7 +379,7 @@ fn stats_keys(
 
 #[cfg(test)]
 mod tests {
-    use bevy::ui_widgets::Activate;
+    use bevy::ui_widgets::{Activate, ScrollArea};
 
     use super::*;
     use crate::{
@@ -507,6 +499,17 @@ mod tests {
             has(&shown, "1. Ana 4 strokes");
             has(&shown, "2. Bo 6 strokes");
         }
+    }
+
+    #[test]
+    fn the_stats_list_scrolls() {
+        let mut app = stats_app(&["Ana"]);
+        let mut lists = app
+            .world_mut()
+            .query_filtered::<(&Node, &Children), (With<StatsContent>, With<ScrollArea>)>();
+        let (node, rows) = lists.single(app.world()).expect("a scrolling list");
+        assert_eq!(node.overflow, Overflow::scroll_y());
+        assert_eq!(rows.len(), 5, "the heading and four levels");
     }
 
     #[test]

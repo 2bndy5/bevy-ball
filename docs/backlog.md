@@ -43,8 +43,12 @@ Format: `- [ ] **area**: problem — where — (found in)`.
   winit — (putt part 1)
 - [ ] **layout**: list rows clipped off a short screen (profiles past the 7th on a phone) can
   still get keyboard/gamepad focus while invisible; scroll the focused row into view —
-  `src/menu/profiles.rs` — (M5 task 5). The stats table (8 rows fit) and level select fill the
-  screen too: needed before putt part 2 adds holes.
+  `src/menu/profiles.rs`, `src/menu/party.rs` — (M5 task 5). Stats does this already: use
+  `ui::scroll_column`.
+- [ ] **ui**: bundle an icon font (a Nerd Font, for icons at their code points) for basic icons
+  such as stars, arrows and buttons. Check the licence of the patched font — `src/ui.rs` — (owner)
+- [ ] **menu**: when the icon font arrives, redo the menus: a mini-game menu first, then each
+  mini-game's own menu — `src/menu/` — (owner)
 - [ ] **input**: a PS5 pad over Bluetooth (DirectInput, no Steam) has wrong button mappings via
   gilrs' SDL mapping; XInput (Steam) is fine. Check for a newer gilrs/SDL mapping or document
   Steam Input as the workaround — (M4 owner test)

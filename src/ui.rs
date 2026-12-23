@@ -17,8 +17,11 @@ use bevy::{
     },
     math::CompassOctant,
     prelude::*,
-    ui::auto_directional_navigation::{AutoDirectionalNavigation, AutoDirectionalNavigator},
-    ui_widgets::{Activate, Button, TextInput, observe},
+    ui::{
+        Pressed,
+        auto_directional_navigation::{AutoDirectionalNavigation, AutoDirectionalNavigator},
+    },
+    ui_widgets::{Activate, Button, ScrollArea, ScrollIntoView, TextInput, observe},
 };
 
 /// Text colour used across the UI.
@@ -144,6 +147,27 @@ fn tap_button_with(
     )
 }
 
+/// A finger that has moved this far (pixels) is scrolling a list, not pressing a button in it.
+const DRAG_THRESHOLD: f32 = 8.0;
+
+/// Makes a column scroll when its content is taller than it is: with the mouse wheel (Bevy's
+/// [`ScrollArea`] does that), by dragging it, and to keep the focused button in view.
+pub fn scroll_column(row_gap: Val) -> impl Bundle {
+    (
+        ScrollArea,
+        Node {
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            row_gap,
+            // Lets it shrink to the space there is, instead of growing to fit its content.
+            min_height: px(0),
+            overflow: Overflow::scroll_y(),
+            ..default()
+        },
+        observe(drag_to_scroll),
+    )
+}
+
 pub struct UiPlugin;
 
 impl Plugin for UiPlugin {
@@ -152,6 +176,11 @@ impl Plugin for UiPlugin {
         if !app.is_plugin_added::<InputFocusPlugin>() {
             app.add_plugins(InputFocusPlugin);
         }
+        // After layout, when it's known where the focused button is.
+        app.add_systems(
+            PostUpdate,
+            show_focused_row.after(bevy::ui::UiSystems::PostLayout),
+        );
         app.add_plugins(DirectionalNavigationPlugin).add_systems(
             Update,
             (
@@ -159,6 +188,47 @@ impl Plugin for UiPlugin {
                 fit_ui_to_window,
             ),
         );
+    }
+}
+
+/// Moves a [`scroll_column`] along with the finger or mouse dragging it.
+///
+/// Pointer events *bubble*: one that starts on a button's text goes on to the button, then the
+/// list around it. So one observer on the list sees drags that began anywhere inside it.
+fn drag_to_scroll(
+    mut drag: On<PointerDrag>,
+    mut areas: Query<(&ComputedNode, &mut ScrollPosition), With<ScrollArea>>,
+    pressed: Query<Entity, (With<Pressed>, With<Button>)>,
+    scale: Option<Res<UiScale>>,
+    mut commands: Commands,
+) {
+    let Ok((node, mut position)) = areas.get_mut(drag.entity) else {
+        return;
+    };
+    drag.propagate(false);
+    let hidden = (node.content_size().y - node.size().y).max(0.0) * node.inverse_scale_factor;
+    // Drags are in window pixels, scrolling in the UI's own (see `fit_ui_to_window`).
+    let moved = drag.delta.y / scale.map_or(1.0, |scale| scale.0);
+    position.y = (position.y - moved).clamp(0.0, hidden);
+    if hidden > 0.0 && drag.distance.length() > DRAG_THRESHOLD {
+        // Bevy's `Button` only counts a click if it's still `Pressed` when the finger lifts.
+        for button in &pressed {
+            commands.entity(button).remove::<Pressed>();
+        }
+    }
+}
+
+/// Scrolls the list around a button into place when focus moves to it with keys or a gamepad.
+fn show_focused_row(
+    focus: Res<InputFocus>,
+    visible: Res<InputFocusVisible>,
+    mut commands: Commands,
+) {
+    if focus.is_changed()
+        && visible.0
+        && let Some(entity) = focus.get()
+    {
+        commands.trigger(ScrollIntoView { entity });
     }
 }
 
@@ -421,6 +491,86 @@ mod tests {
         world.spawn(button("Menu", Pressed));
         world.run_system_cached(keep_focus).unwrap();
         assert_eq!(world.resource::<InputFocus>().get(), Some(next));
+    }
+
+    /// A drag of `y` pixels on `entity`.
+    fn drag(world: &mut World, entity: Entity, y: f32) {
+        use bevy::{
+            camera::NormalizedRenderTarget,
+            picking::pointer::{Location, PointerId},
+        };
+        world.trigger(PointerDrag {
+            entity,
+            pointer: Pointer::new(
+                PointerId::Mouse,
+                Location {
+                    target: NormalizedRenderTarget::None {
+                        width: 1,
+                        height: 1,
+                    },
+                    position: Vec2::ZERO,
+                },
+            ),
+            button: PointerButton::Primary,
+            distance: Vec2::new(0.0, y),
+            delta: Vec2::new(0.0, y),
+        });
+        world.flush();
+    }
+
+    /// A 100 pixel high list with 250 pixels of content, and a pressed button in it.
+    fn list(world: &mut World) -> (Entity, Entity) {
+        let area = world.spawn(scroll_column(px(0))).id();
+        world.entity_mut(area).insert(ComputedNode {
+            size: Vec2::new(100.0, 100.0),
+            content_size: Vec2::new(100.0, 250.0),
+            ..ComputedNode::DEFAULT
+        });
+        let row = world.spawn((button("Row", Pressed), ChildOf(area))).id();
+        world.entity_mut(row).insert(bevy::ui::Pressed);
+        world.flush();
+        (area, row)
+    }
+
+    #[test]
+    fn dragging_scrolls_without_pressing() {
+        let mut world = world();
+        // Drags travel up from the row to the list, then the window: Bevy's search for the next
+        // stop only works once `Window` is known, as it always is in the game.
+        world.register_component::<Window>();
+        let (area, row) = list(&mut world);
+        let is_pressed = |world: &World| world.entity(row).contains::<bevy::ui::Pressed>();
+        // A finger is never quite still: this is a press.
+        drag(&mut world, row, -3.0);
+        assert!(is_pressed(&world));
+        drag(&mut world, row, -57.0);
+        assert_eq!(world.get::<ScrollPosition>(area).unwrap().y, 60.0);
+        assert!(!is_pressed(&world));
+        // Not past either end.
+        drag(&mut world, row, -500.0);
+        assert_eq!(world.get::<ScrollPosition>(area).unwrap().y, 150.0);
+        drag(&mut world, row, 500.0);
+        assert_eq!(world.get::<ScrollPosition>(area).unwrap().y, 0.0);
+    }
+
+    #[test]
+    fn focus_scrolls_into_view() {
+        #[derive(Resource, Default)]
+        struct Shown(Vec<Entity>);
+        let mut world = world();
+        world.init_resource::<Shown>();
+        world.insert_resource(InputFocusVisible(true));
+        world.add_observer(|show: On<ScrollIntoView>, mut shown: ResMut<Shown>| {
+            shown.0.push(show.entity);
+        });
+        let row = world.spawn(button("Row", Pressed)).id();
+        world
+            .resource_mut::<InputFocus>()
+            .set(row, FocusCause::Navigated);
+        world.run_system_cached(show_focused_row).unwrap();
+        // Focus hasn't moved: leave the list where the player dragged it.
+        world.run_system_cached(show_focused_row).unwrap();
+        assert_eq!(world.resource::<Shown>().0, [row]);
     }
 
     #[derive(Event, Clone, Copy, Default)]
