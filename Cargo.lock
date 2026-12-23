@@ -513,6 +513,7 @@ dependencies = [
  "quake-map",
  "ron",
  "serde",
+ "skrifa",
  "wasm-bindgen",
  "web-sys",
 ]

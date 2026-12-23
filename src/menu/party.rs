@@ -3,15 +3,16 @@
 //! First you pick up to four profiles. Then, if there's more than one player and a gamepad is
 //! connected, each player presses a button on what they'll use; two may press the same one, to
 //! share it. What the screen shows is rebuilt from [`PartySetup`] whenever that changes.
-use bevy::prelude::*;
+use bevy::{prelude::*, ui::Pressed};
 
-use super::{ShowScreen, screen_root};
+use super::frame::{BackButton, Header, spawn_frame, tile_node};
 use crate::{
+    icons,
     minigames::putt::StartCourse,
     party::{Device, MAX_PLAYERS, Member, Party, pressed_device},
     save::Save,
     state::MenuScreen,
-    ui::{ButtonRole, DefaultFocus, button, label},
+    ui::{ButtonRole, DefaultFocus, Focusable, button, button_sized, label, with_icon},
 };
 
 /// What this screen's buttons do; also a component on each, so tests can find them.
@@ -25,7 +26,7 @@ pub enum PartyAction {
 
 /// The party so far.
 #[derive(Resource, Debug, Default)]
-struct PartySetup {
+pub(super) struct PartySetup {
     /// Profile names, in playing order.
     picked: Vec<String>,
     /// While asking for controllers: the ones chosen so far, in the same order.
@@ -34,9 +35,31 @@ struct PartySetup {
     last_row: usize,
 }
 
+impl PartySetup {
+    /// Whether players are being asked for their controllers.
+    pub(super) fn asking(&self) -> bool {
+        self.devices.is_some()
+    }
+
+    /// How many players have answered so far, if they're being asked.
+    #[cfg(test)]
+    pub(super) fn answers(&self) -> Option<usize> {
+        self.devices.as_ref().map(Vec::len)
+    }
+
+    /// Goes back to picking players.
+    pub(super) fn stop_asking(&mut self) {
+        self.devices = None;
+    }
+}
+
 /// Where the list, or the question about controllers, goes.
 #[derive(Component)]
 struct PartyContent;
+
+/// Where Tee off goes.
+#[derive(Component)]
+struct PartyFooter;
 
 pub(super) fn build(app: &mut App) {
     app.init_resource::<PartySetup>()
@@ -45,8 +68,8 @@ pub(super) fn build(app: &mut App) {
         .add_systems(
             Update,
             (
-                go_back,
-                ask_for_devices,
+                // Back first: it may call the question off.
+                ask_for_devices.after(super::back_keys),
                 // Before `keep_focus`, so the new list's `DefaultFocus` is there in time.
                 rebuild.before(crate::ui::keep_focus),
             )
@@ -67,100 +90,103 @@ fn spawn(mut commands: Commands, save: Res<Save>, mut setup: ResMut<PartySetup>)
         picked: active.into_iter().collect(),
         devices: None,
     };
-    commands.spawn((
-        screen_root(MenuScreen::Party),
-        children![
-            label("Who's playing?", 48.0),
-            (
-                PartyContent,
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    align_items: AlignItems::Center,
-                    row_gap: px(10),
-                    min_height: px(0),
-                    ..default()
-                },
-            ),
-        ],
-    ));
+    let frame = spawn_frame(
+        &mut commands,
+        MenuScreen::Party,
+        Header {
+            title: "Who's playing?".into(),
+            back: true,
+            profile: None,
+        },
+    );
+    commands.entity(frame.list).insert(PartyContent);
+    commands.entity(frame.footer).insert(PartyFooter);
 }
 
 fn rebuild(
     save: Res<Save>,
     setup: Res<PartySetup>,
     contents: Query<Entity, With<PartyContent>>,
+    footers: Query<Entity, With<PartyFooter>>,
+    back: Query<Entity, With<BackButton>>,
     mut commands: Commands,
 ) {
-    let Ok(content) = contents.single() else {
+    let (Ok(content), Ok(footer)) = (contents.single(), footers.single()) else {
         return;
     };
     if !setup.is_changed() {
         return;
     }
     commands.entity(content).despawn_related::<Children>();
-    commands.entity(content).with_children(|content| {
-        if let Some(name) = setup
-            .devices
-            .as_ref()
-            .and_then(|devices| setup.picked.get(devices.len()))
-        {
-            // No buttons here: any press answers the question.
-            content.spawn(label(
-                format!("{name}: press a button on the controller you'll use"),
-                32.0,
-            ));
-            content.spawn(label(
-                "Gamepad, keyboard, mouse or touch. You can share one.   (Esc: back)",
-                22.0,
-            ));
-            return;
+    commands.entity(footer).despawn_related::<Children>();
+    if let Some(name) = setup
+        .devices
+        .as_ref()
+        .and_then(|devices| setup.picked.get(devices.len()))
+    {
+        // Any press answers the question, so nothing may have focus: Enter or a gamepad's A
+        // would press that too. (Back can still be clicked.)
+        for back in &back {
+            commands.entity(back).remove::<Focusable>();
         }
-        content.spawn(label("Up to four, in playing order", 22.0));
-        content
-            .spawn(Node {
-                flex_direction: FlexDirection::Column,
-                align_items: AlignItems::Center,
-                row_gap: px(8),
-                // As on the profiles screen: a long list is cut off, not the buttons below.
-                min_height: px(0),
-                overflow: Overflow::clip_y(),
-                ..default()
-            })
-            .with_children(|list| {
-                for (i, name) in save.0.profiles.iter().enumerate() {
-                    let place = setup.picked.iter().position(|picked| picked == name);
-                    let text = match place {
-                        Some(place) => format!("{}. {name}", place + 1),
-                        None => format!("   {name}"),
-                    };
-                    let action = PartyAction::Toggle(i);
-                    let mut row = list.spawn((button(text, action), action));
-                    if place.is_some() {
-                        row.insert(ButtonRole::Go);
-                    }
-                    if i == setup.last_row {
-                        row.insert(DefaultFocus);
-                    }
-                }
-            });
-        content
-            .spawn(Node {
-                column_gap: px(16),
-                margin: UiRect::top(px(12)),
-                flex_shrink: 0.0,
-                ..default()
-            })
-            .with_children(|row| {
-                if !setup.picked.is_empty() {
-                    let action = PartyAction::TeeOff;
-                    row.spawn((button("Tee off", action), action, ButtonRole::Go));
-                }
-                row.spawn((
-                    button("Back", ShowScreen(MenuScreen::LevelSelect)),
-                    ButtonRole::Menu,
-                ));
-            });
+        commands.entity(content).with_children(|content| {
+            for (text, size) in [
+                (
+                    format!("{name}: press a button on the controller you'll use"),
+                    30.0,
+                ),
+                (
+                    "Gamepad, keyboard, mouse or touch. You can share one.".into(),
+                    20.0,
+                ),
+                ("Esc: back".into(), 20.0),
+            ] {
+                content.spawn((label(text, size), TextLayout::justify(Justify::Center)));
+            }
+        });
+        return;
+    }
+    for back in &back {
+        commands.entity(back).insert(Focusable);
+    }
+    commands.entity(content).with_children(|list| {
+        list.spawn(label("Up to four, in playing order", 20.0));
+        for (i, name) in save.0.profiles.iter().enumerate() {
+            let place = setup.picked.iter().position(|picked| picked == name);
+            let text = match place {
+                Some(place) => format!("{}. {name}", place + 1),
+                None => format!("   {name}"),
+            };
+            let action = PartyAction::Toggle(i);
+            let mut row = list.spawn((
+                button_sized(
+                    label(text, 24.0),
+                    action,
+                    Node {
+                        width: percent(100),
+                        max_width: px(560),
+                        flex_shrink: 0.0,
+                        ..tile_node()
+                    },
+                ),
+                action,
+            ));
+            if place.is_some() {
+                row.insert(ButtonRole::Go);
+            }
+            if i == setup.last_row {
+                row.insert(DefaultFocus);
+            }
+        }
     });
+    if !setup.picked.is_empty() {
+        let action = PartyAction::TeeOff;
+        commands.entity(footer).with_child((
+            button(with_icon(icons::PLAY, "Tee off"), action),
+            action,
+            ButtonRole::Go,
+        ));
+    }
 }
 
 fn start(commands: &mut Commands, picked: &[String], devices: &[Device]) {
@@ -217,6 +243,7 @@ fn ask_for_devices(
     mouse: Option<Res<ButtonInput<MouseButton>>>,
     touches: Option<Res<Touches>>,
     gamepads: Query<(Entity, &Gamepad)>,
+    pressed_buttons: Query<(), With<Pressed>>,
     mut setup: ResMut<PartySetup>,
     mut commands: Commands,
 ) {
@@ -231,6 +258,10 @@ fn ask_for_devices(
     let Some(device) = pressed_device(&keys, &mouse, &touches, &gamepads) else {
         return;
     };
+    // A click or tap on the Back button isn't an answer.
+    if device == Device::KeyboardPointer && !pressed_buttons.is_empty() {
+        return;
+    }
     let PartySetup {
         picked,
         devices: Some(devices),
@@ -245,35 +276,12 @@ fn ask_for_devices(
     }
 }
 
-/// Esc goes back: from the controllers to the players, then to level select. Gamepad East does
-/// too, except while asking for controllers, where any gamepad button is an answer.
-fn go_back(
-    mut keys: Option<ResMut<ButtonInput<KeyCode>>>,
-    gamepads: Query<&Gamepad>,
-    mut setup: ResMut<PartySetup>,
-    mut commands: Commands,
-) {
-    // `clear_just_pressed` also uses the press up, so it doesn't answer a question as well.
-    let escape = keys
-        .as_mut()
-        .is_some_and(|keys| keys.clear_just_pressed(KeyCode::Escape));
-    let east = gamepads
-        .iter()
-        .any(|pad| pad.just_pressed(GamepadButton::East));
-    if setup.devices.is_some() {
-        if escape {
-            setup.devices = None;
-        }
-    } else if escape || east {
-        commands.trigger(ShowScreen(MenuScreen::LevelSelect));
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{
         level::CurrentLevel,
+        menu::ShowScreen,
         menu::tests::app_with_putt,
         minigames::MiniGameKind,
         state::{AppState, MiniGame},
@@ -284,6 +292,9 @@ mod tests {
         app.init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<ButtonInput<MouseButton>>()
             .init_resource::<Touches>();
+        app.world_mut()
+            .trigger(crate::menu::OpenGame(MiniGameKind::Putt));
+        app.update();
         app.world_mut().trigger(ShowScreen(MenuScreen::Party));
         app.update();
         app.update();
@@ -411,5 +422,22 @@ mod tests {
             *app.world().resource::<State<AppState>>().get(),
             AppState::Playing
         );
+    }
+
+    #[test]
+    fn the_a_button_answers_too() {
+        let mut app = party_app(&["Ana", "Bo", "Cy"]);
+        let pad = app.world_mut().spawn(Gamepad::default()).id();
+        act(&mut app, PartyAction::Toggle(1));
+        act(&mut app, PartyAction::Toggle(2));
+        act(&mut app, PartyAction::TeeOff);
+        app.world_mut()
+            .get_mut::<Gamepad>(pad)
+            .unwrap()
+            .digital_mut()
+            .press(GamepadButton::South);
+        app.update();
+        let devices = &app.world().resource::<PartySetup>().devices;
+        assert_eq!(*devices, Some(vec![Device::Gamepad(pad)]));
     }
 }

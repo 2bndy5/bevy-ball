@@ -3,3 +3,5 @@
 # wasm build output (`nur wasm`); index.html and restart-audio-context.js are tracked
 /wasm/bevy_game*
 /wasm/assets
+# Python tools and the full font, for `nur font`
+/tools/fonts/.venv

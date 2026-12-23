@@ -24,10 +24,12 @@ use bevy::{
     ui_widgets::{Activate, Button, ScrollArea, ScrollIntoView, TextInput, observe},
 };
 
+use crate::{icons, state::AppState};
+
 /// Text colour used across the UI.
 pub const TEXT: Color = Color::srgb(0.95, 0.95, 0.95);
-const BUTTON_IDLE: Color = Color::srgba(1.0, 1.0, 1.0, 0.15);
-const BUTTON_FOCUSED: Color = Color::srgba(1.0, 1.0, 1.0, 0.4);
+const BUTTON_IDLE: Color = Color::srgba(1.0, 1.0, 1.0, 0.08);
+const BUTTON_FOCUSED: Color = Color::srgba(1.0, 1.0, 1.0, 0.16);
 
 /// What a button does, which sets its colour: green goes forward, red starts again or removes
 /// something, blue opens menus and settings. Add it next to a button bundle, e.g.
@@ -82,12 +84,28 @@ pub fn coloured_label(text: impl Into<String>, size: f32, colour: Color) -> impl
     )
 }
 
-/// Stars as text, e.g. `[*][*][ ]`. (ASCII only: Bevy's built-in font has no star glyphs.)
+/// A star icon: filled if earned, else an outline.
+pub fn star_mark(earned: bool) -> char {
+    if earned {
+        icons::STAR
+    } else {
+        icons::STAR_OUTLINE
+    }
+}
+
+/// Three star icons.
 pub fn stars_text(stars: [bool; 3]) -> String {
-    stars
-        .iter()
-        .map(|&earned| if earned { "[*]" } else { "[ ]" })
-        .collect()
+    stars.into_iter().map(star_mark).collect()
+}
+
+/// A number of stars, e.g. in a total.
+pub fn star_total(count: u32) -> String {
+    format!("{count}{}", icons::STAR)
+}
+
+/// Text with an icon (see [`crate::icons`]) in front.
+pub fn with_icon(icon: char, text: &str) -> String {
+    format!("{icon} {text}")
 }
 
 /// A button that triggers `event` when activated (click, tap, Enter, or gamepad South).
@@ -103,13 +121,37 @@ pub fn button_with(
     label: impl Bundle,
     event: impl Event<Trigger<'static>: Default> + Copy,
 ) -> impl Bundle {
+    button_sized(label, event, button_node())
+}
+
+/// A square button with just an icon, for things an icon alone makes clear (e.g. Back).
+pub fn icon_button(icon: char, event: impl Event<Trigger<'static>: Default> + Copy) -> impl Bundle {
+    button_sized(
+        label(icon, 28.0),
+        event,
+        Node {
+            width: px(BUTTON_HEIGHT),
+            height: px(BUTTON_HEIGHT),
+            padding: UiRect::ZERO,
+            flex_shrink: 0.0,
+            ..button_node()
+        },
+    )
+}
+
+/// [`button_with`] in a box of your own.
+pub fn button_sized(
+    label: impl Bundle,
+    event: impl Event<Trigger<'static>: Default> + Copy,
+    node: Node,
+) -> impl Bundle {
     (
         Focusable,
         // Bevy only lets a click focus entities with a `TabIndex`; without one, a click clears
         // focus instead. (We don't use Tab navigation; the index is just that marker.)
         TabIndex(0),
         AutoDirectionalNavigation::default(),
-        tap_button_with(label, event),
+        tap_button_with(label, event, node),
     )
 }
 
@@ -121,21 +163,32 @@ pub fn tap_button(
     text: impl Into<String>,
     event: impl Event<Trigger<'static>: Default> + Copy,
 ) -> impl Bundle {
-    tap_button_with(label(text, 26.0), event)
+    tap_button_with(label(text, 26.0), event, button_node())
+}
+
+/// Every button is at least this tall. In the menu on a phone that's 44 pixels, which is about
+/// as small as a thumb hits reliably.
+pub const BUTTON_HEIGHT: f32 = 54.0;
+
+fn button_node() -> Node {
+    Node {
+        padding: UiRect::axes(px(24), px(12)),
+        min_height: px(BUTTON_HEIGHT),
+        border_radius: BorderRadius::all(px(8)),
+        justify_content: JustifyContent::Center,
+        align_items: AlignItems::Center,
+        ..default()
+    }
 }
 
 fn tap_button_with(
     label: impl Bundle,
     event: impl Event<Trigger<'static>: Default> + Copy,
+    node: Node,
 ) -> impl Bundle {
     (
         Button,
-        Node {
-            padding: UiRect::axes(px(24), px(12)),
-            border_radius: BorderRadius::all(px(8)),
-            justify_content: JustifyContent::Center,
-            ..default()
-        },
+        node,
         BackgroundColor(BUTTON_IDLE),
         children![label],
         // `observe` adds an *entity* observer: it runs only when this button is activated.
@@ -218,21 +271,29 @@ fn drag_to_scroll(
     }
 }
 
-/// Scrolls the list around a button into place when focus moves to it with keys or a gamepad.
+/// Scrolls the list around a button into place when focus moves to it with keys or a gamepad,
+/// or when a screen opens with it focused (e.g. the level just played).
 fn show_focused_row(
     focus: Res<InputFocus>,
     visible: Res<InputFocusVisible>,
+    default: Query<(), With<DefaultFocus>>,
     mut commands: Commands,
 ) {
     if focus.is_changed()
-        && visible.0
         && let Some(entity) = focus.get()
+        && (visible.0 || default.contains(entity))
     {
         commands.trigger(ScrollIntoView { entity });
     }
 }
 
-/// The screens are laid out for a 1280×720 window. On anything smaller (a short desktop
+/// The menu is laid out for a window whose shorter side is 480, so on a phone it looks the same
+/// size whichever way up it's held.
+pub fn menu_scale_for(width: f32, height: f32) -> f32 {
+    (width.min(height) / 480.0).clamp(0.5, 1.0)
+}
+
+/// The in-game screens are laid out for a 1280×720 window. On anything smaller (a short desktop
 /// window, a phone held sideways) everything shrinks by this much so it still fits.
 ///
 /// Never below half size: smaller text stops being readable, so lists clip instead.
@@ -240,22 +301,26 @@ pub fn ui_scale_for(width: f32, height: f32) -> f32 {
     (height / 720.0).min(width / 1280.0).clamp(0.5, 1.0)
 }
 
-/// Sets Bevy's [`UiScale`] (a multiplier on every `px` size in the UI) from the window size.
+/// Sets Bevy's [`UiScale`] (a multiplier on every `px` size in the UI) from the window size,
+/// and from whether the menu or a game is showing.
 fn fit_ui_to_window(
-    windows: Query<&Window, (With<bevy::window::PrimaryWindow>, Changed<Window>)>,
+    windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
+    state: Option<Res<State<AppState>>>,
     scale: Option<ResMut<UiScale>>,
 ) {
     // Headless tests have no UI rendering plugin, hence no `UiScale` either.
-    let Some(mut scale) = scale else {
+    let (Some(mut scale), Some(window)) = (scale, windows.iter().next()) else {
         return;
     };
-    // `Changed`: only when the window was resized (or changed some other way), not every
-    // frame.
-    for window in &windows {
-        let fit = ui_scale_for(window.width(), window.height());
-        if scale.0 != fit {
-            scale.0 = fit;
-        }
+    let playing = state.is_some_and(|state| *state.get() == AppState::Playing);
+    let fit = if playing {
+        ui_scale_for(window.width(), window.height())
+    } else {
+        menu_scale_for(window.width(), window.height())
+    };
+    // Only written when it differs: a change lays the whole UI out again.
+    if scale.0 != fit {
+        scale.0 = fit;
     }
 }
 
@@ -377,12 +442,23 @@ mod tests {
     use bevy::input_focus::InputFocus;
 
     use super::*;
+    use crate::icons::{STAR, STAR_OUTLINE};
 
     #[derive(Event, Clone, Copy, Default)]
     struct Pressed;
 
     #[derive(Resource, Default)]
     struct Presses(u32);
+
+    #[test]
+    fn stars_are_icons() {
+        assert_eq!(
+            stars_text([true, false, true]),
+            String::from_iter([STAR, STAR_OUTLINE, STAR])
+        );
+        assert_eq!(star_total(12), format!("12{STAR}"));
+        assert_eq!(with_icon(STAR, "Best"), format!("{STAR} Best"));
+    }
 
     #[test]
     fn button_colours_follow_the_role() {
@@ -459,6 +535,14 @@ mod tests {
             first
         };
         assert_eq!(world.resource::<InputFocus>().get(), Some(other));
+    }
+
+    #[test]
+    fn menu_scale_fits_the_shorter_side() {
+        assert_eq!(menu_scale_for(390.0, 844.0), 0.8125);
+        assert_eq!(menu_scale_for(844.0, 390.0), 0.8125);
+        assert_eq!(menu_scale_for(1280.0, 720.0), 1.0);
+        assert_eq!(menu_scale_for(200.0, 400.0), 0.5);
     }
 
     #[test]

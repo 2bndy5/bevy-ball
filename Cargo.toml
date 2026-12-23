@@ -20,7 +20,7 @@ serde = { version = "1", features = ["derive"] }
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 directories = "6"
 
-# Browser: `localStorage` for the save, and phone motion sensors.
+# Browser: `localStorage` for the save, phone motion sensors, and the pop-up for names.
 [target.'cfg(target_family = "wasm")'.dependencies]
 # Phone tilt in the browser (`src/input/sensors_web.rs`): sensor events, fullscreen,
 # landscape lock, touch detection.
@@ -43,6 +43,8 @@ web-sys = { version = "0.3", features = [
 
 [dev-dependencies]
 image = { version = "0.25", default-features = false, features = ["png"] }
+# Reads the font file, to check what it has (Bevy already uses it to draw text).
+skrifa = "0.44"
 # Parses `.map` text so tests can validate shipped levels without running the game.
 quake-map = "0.6"
 

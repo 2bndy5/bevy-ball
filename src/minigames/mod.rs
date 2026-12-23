@@ -3,7 +3,7 @@
 //! Each mini-game is one variant of [`MiniGameKind`] plus a plugin whose systems only run while
 //! its [`MiniGame`] state is active. Shared pieces (ball, tilt, camera, levels) live outside
 //! this module, so a new mini-game only adds its own rules.
-use crate::state::MiniGame;
+use crate::{icons, state::MiniGame};
 
 pub mod original;
 pub mod putt;
@@ -39,6 +39,22 @@ impl MiniGameKind {
         match self {
             MiniGameKind::Original => "Original",
             MiniGameKind::Putt => "Putt",
+        }
+    }
+
+    /// The icon beside its name.
+    pub fn icon(self) -> char {
+        match self {
+            MiniGameKind::Original => icons::TILT_GAME,
+            MiniGameKind::Putt => icons::PUTT_GAME,
+        }
+    }
+
+    /// What its levels are called, several at a time.
+    pub fn level_word(self) -> &'static str {
+        match self {
+            MiniGameKind::Original => "levels",
+            MiniGameKind::Putt => "holes",
         }
     }
 

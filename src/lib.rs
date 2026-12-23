@@ -10,7 +10,9 @@ use bevy::prelude::*;
 
 pub mod ball;
 pub mod camera;
+pub mod font;
 pub mod hud;
+pub mod icons;
 pub mod input;
 pub mod level;
 pub mod machines;
@@ -82,6 +84,7 @@ pub fn run() {
     // between floor blocks for rolling balls (see `BallContactHooks`).
     .add_plugins(PhysicsPlugins::default().with_collision_hooks::<ball::BallContactHooks>())
     .add_plugins((
+        font::FontPlugin,
         LevelPlugin,
         machines::MachinePlugin,
         save::SavePlugin,
@@ -129,16 +132,21 @@ pub fn run() {
             .add_systems(PreUpdate, dev::force_tilt.after(input::read_player_input));
     }
 
-    // For development: `BEVY_BALL_DEV_SCREEN=stats` (or `profiles`, `levels`, `party`) opens the menu
-    // on that screen.
+    // For development: `BEVY_BALL_DEV_SCREEN=stats` (see `dev::parse_screen` for the others)
+    // opens the menu on that screen, the first time only.
     #[cfg(not(target_family = "wasm"))]
-    if let Some(screen) = std::env::var("BEVY_BALL_DEV_SCREEN")
+    if let Some((screen, kind)) = std::env::var("BEVY_BALL_DEV_SCREEN")
         .ok()
         .and_then(|name| dev::parse_screen(&name))
     {
-        app.add_systems(
+        app.insert_resource(menu::MenuGame(kind)).add_systems(
             OnEnter(state::AppState::Menu),
-            move |mut next: ResMut<NextState<state::MenuScreen>>| next.set(screen),
+            move |mut done: Local<bool>, mut next: ResMut<NextState<state::MenuScreen>>| {
+                if !*done {
+                    *done = true;
+                    next.set(screen);
+                }
+            },
         );
     }
 
@@ -170,6 +178,8 @@ mod dev {
         render::view::screenshot::{Screenshot, save_to_disk},
     };
 
+    use crate::{minigames::MiniGameKind, state::MenuScreen};
+
     /// With `BEVY_BALL_SCREENSHOT=<file.png>` set, the game saves a screenshot after a few
     /// seconds (`BEVY_BALL_SCREENSHOT_AFTER`, default 5) and quits. Handy for checking visuals
     /// from scripts and CI-like runs.
@@ -185,13 +195,15 @@ mod dev {
     #[derive(Resource)]
     pub struct ForcedTilt(pub Vec2);
 
-    pub fn parse_screen(value: &str) -> Option<crate::state::MenuScreen> {
-        use crate::state::MenuScreen;
+    /// The menu screen a `BEVY_BALL_DEV_SCREEN` value names, and the mini-game it's for.
+    pub fn parse_screen(value: &str) -> Option<(MenuScreen, MiniGameKind)> {
         match value {
-            "stats" => Some(MenuScreen::Stats),
-            "profiles" => Some(MenuScreen::Profiles),
-            "party" => Some(MenuScreen::Party),
-            "levels" => Some(MenuScreen::LevelSelect),
+            "home" => Some((MenuScreen::Home, MiniGameKind::Original)),
+            "original" => Some((MenuScreen::Game, MiniGameKind::Original)),
+            "putt" => Some((MenuScreen::Game, MiniGameKind::Putt)),
+            "stats" => Some((MenuScreen::Stats, MiniGameKind::Original)),
+            "profiles" => Some((MenuScreen::Profiles, MiniGameKind::Original)),
+            "party" => Some((MenuScreen::Party, MiniGameKind::Putt)),
             _ => None,
         }
     }
@@ -295,6 +307,23 @@ mod tests {
         std::fs::remove_dir_all(exe_dir.join("assets")).unwrap();
         assert_eq!(asset_folder_fallback(&exe_dir, &work_dir, false), None);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn dev_screens_have_names() {
+        use minigames::MiniGameKind::{Original, Putt};
+        use state::MenuScreen;
+        for (name, screen) in [
+            ("home", (MenuScreen::Home, Original)),
+            ("original", (MenuScreen::Game, Original)),
+            ("putt", (MenuScreen::Game, Putt)),
+            ("stats", (MenuScreen::Stats, Original)),
+            ("profiles", (MenuScreen::Profiles, Original)),
+            ("party", (MenuScreen::Party, Putt)),
+        ] {
+            assert_eq!(dev::parse_screen(name), Some(screen), "{name}");
+        }
+        assert_eq!(dev::parse_screen("levels"), None);
     }
 
     #[test]
