@@ -111,6 +111,21 @@ open lane went downstream. The real one must keep these:
   water or against the wheel is returned with no extra stroke.)
 - Its shots stay as an automated check, so a new look can't quietly break the lift.
 
+### What building the windmill and tunnels showed
+
+- **Sails:** the motor's push is limited, so a ball can hold them up. They touch only balls, and
+  sit nearly flush with the tower, so none gets behind them. How many putts get past depends on how
+  *wide* the sails are, hardly on their weight, push or speed: at 0.6 m, 108 of 180.
+- A ball stopped against stopped sails (about 1 shot in 100) is returned with no extra stroke. A
+  ball the sails push while its player is aiming just rolls again, also for free.
+- **Tunnels:** balls stop on flat floors, and flat corners catch them however steep the straights
+  are. Straights fall at least 1 in 6 and corners more, checked by `tools/tunnels.nu`. All 180
+  shots came out of the right end.
+- Tunnels can't cross, so the easiest mouth's bad exit is a walled pocket beside the others'.
+- Machines fade while they hide the ball.
+- Trials also putt from all over each hole, in every direction. At most 1 in 100 may leave the
+  course: a full-power putt over the cup can clip its far edge and jump.
+
 ## How machines are made
 
 - Machines are modelled in **Blender (owner)**. `models/*.blend` is the original.

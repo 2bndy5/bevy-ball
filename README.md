@@ -40,6 +40,8 @@ fewest strokes over the course wins. You can also practise the holes alone, one 
 
 - Each hole has a **par**. Stars: one for sinking it, one for par, one for beating par.
 - Leaving the course costs an extra stroke, and the ball goes back to where it was hit from.
+- Some holes have machines. If one jams your ball, or knocks it away while you aim, it costs
+  nothing.
 - A hole ends after ten strokes, sunk or not.
 - The course keeps a top ten of totals, shown in **Stats**.
 
@@ -166,7 +168,7 @@ in that folder's `set.ron`. Run `nur trenchbroom` once to install bevy-ball's ga
 open a level in TrenchBroom (pick the **bevy-ball** game and point its game path at `assets/`).
 
 - **Scale:** 64 map units = 1 metre. The ball's radius is 0.25 m (16 units).
-- **Textures:** `floor`, `wall`, `goal`, `green` and `cup` (putt), `water`, and `trigger` (invisible in game).
+- **Textures:** `floor`, `wall`, `goal`, `green` and `cup` (putt), `water`, `glass`, and `trigger` (invisible in game).
 - **Entities** (all with properties shown in TrenchBroom):
   - `worldspawn`: the level's geometry.
   - `ball_start`: where the ball starts; its angle is the direction the camera first faces.
