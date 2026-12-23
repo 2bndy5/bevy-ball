@@ -17,3 +17,6 @@ nurfile text eol=lf
 *.map text eol=lf
 *.ron text eol=lf
 *.html text eol=lf
+# Models: Blender originals and the exports the game loads.
+*.blend binary
+*.glb binary

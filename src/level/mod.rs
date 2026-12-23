@@ -7,19 +7,21 @@ use std::collections::HashMap;
 
 use avian3d::prelude::*;
 use bevy::{
-    asset::{AssetLoader, LoadContext, io::Reader},
+    asset::{AssetLoader, LoadContext, UntypedAssetId, io::Reader},
     prelude::*,
 };
 use bevy_trenchbroom::{physics::SceneCollidersReady, prelude::*};
 use serde::Deserialize;
 
-use crate::{minigames::MiniGameKind, progress::StarGoals, state::AppState};
+use crate::{
+    machines::MachineModels, minigames::MiniGameKind, progress::StarGoals, state::AppState,
+};
 
 pub mod entities;
 #[cfg(test)]
 mod validate;
 
-pub use entities::{BallStart, Coin, FallZone, Goal, Hole, Worldspawn};
+pub use entities::{BallStart, Coin, FallZone, Goal, Hole, River, WaterWheel, Worldspawn};
 
 /// How many TrenchBroom map units make one metre (one Bevy unit).
 pub const MAP_UNITS_PER_METRE: f32 = 64.0;
@@ -233,7 +235,9 @@ impl Plugin for LevelPlugin {
             .register_type::<Goal>()
             .register_type::<Hole>()
             .register_type::<Coin>()
-            .register_type::<FallZone>();
+            .register_type::<FallZone>()
+            .register_type::<River>()
+            .register_type::<WaterWheel>();
 
         app.init_asset::<LevelSet>()
             .init_asset_loader::<LevelSetLoader>()
@@ -293,22 +297,34 @@ fn dev_level(value: &str) -> Option<CurrentLevel> {
 
 /// Asset loading is asynchronous: `load` returns a handle at once and the file arrives later.
 /// So while [`AppState::Loading`], check each frame whether the level sets have arrived.
-/// Once every level set has loaded, open the menu. If one fails, say so on screen instead of
+/// Once every level set and machine model has loaded, open the menu. If one fails, say so on screen instead of
 /// waiting forever on a blank window.
+#[allow(clippy::too_many_arguments)]
 fn start_when_level_sets_load(
     asset_server: Res<AssetServer>,
     sets: Res<LevelSets>,
+    models: Res<MachineModels>,
     mut commands: Commands,
     save: Res<crate::save::Save>,
     mut next_state: ResMut<NextState<AppState>>,
     mut next_screen: ResMut<NextState<crate::state::MenuScreen>>,
     mut reported: Local<bool>,
 ) {
-    let failed: Vec<String> = sets
+    // Handles of different asset types can't share a list, but their ids can.
+    let files: Vec<(String, UntypedAssetId)> = sets
         .0
         .iter()
-        .filter(|(_, handle)| asset_server.load_state(*handle).is_failed())
-        .map(|(kind, _)| set_path(*kind))
+        .map(|(kind, handle)| (set_path(*kind), handle.id().untyped()))
+        .chain(
+            models
+                .all()
+                .map(|(file, handle)| (file.to_string(), handle.id().untyped())),
+        )
+        .collect();
+    let failed: Vec<&str> = files
+        .iter()
+        .filter(|(_, id)| asset_server.load_state(*id).is_failed())
+        .map(|(file, _)| file.as_str())
         .collect();
     if !failed.is_empty() {
         if !*reported {
@@ -331,10 +347,9 @@ fn start_when_level_sets_load(
         }
         return;
     }
-    if !sets
-        .0
-        .values()
-        .all(|handle| asset_server.is_loaded_with_dependencies(handle))
+    if !files
+        .iter()
+        .all(|(_, id)| asset_server.is_loaded_with_dependencies(*id))
     {
         return;
     }
@@ -421,6 +436,7 @@ fn measure_level(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::machines::{MachineModels, tests::update_until};
 
     const BRIDGE: &str = r#"(levels: [
         (file: "02_narrow_bridge.map", title: "Narrow Bridge", rules: Tilt((time_limit: 45.0,
@@ -497,6 +513,79 @@ mod tests {
     fn measure_level_ignores_non_level_scenes() {
         assert_eq!(measure(true), Some(LevelBounds { min_y: -0.5 }));
         assert_eq!(measure(false), None, "a non-level scene set LevelBounds");
+    }
+
+    /// The start of the game: loading the shipped level sets, and `model` as the wheel's.
+    fn loading(model: Option<&'static str>) -> App {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::state::app::StatesPlugin,
+            AssetPlugin::default(),
+            bevy::image::ImagePlugin::default(),
+            bevy::mesh::MeshPlugin,
+            bevy::world_serialization::WorldSerializationPlugin,
+            bevy::gltf::GltfPlugin::default(),
+            crate::GamePlugin,
+        ))
+        .init_asset::<LevelSet>()
+        .init_asset_loader::<LevelSetLoader>()
+        .init_resource::<LevelSets>()
+        .add_systems(Startup, load_level_sets)
+        .add_systems(
+            Update,
+            start_when_level_sets_load.run_if(in_state(AppState::Loading)),
+        );
+        app.finish();
+        let water_wheel = model.map_or_else(Handle::default, |file| {
+            app.world().resource::<AssetServer>().load(file)
+        });
+        app.insert_resource(MachineModels { water_wheel });
+        app
+    }
+
+    fn state(app: &App) -> AppState {
+        *app.world().resource::<State<AppState>>().get()
+    }
+
+    #[test]
+    fn the_menu_waits_for_machine_models() {
+        let mut app = loading(None);
+        update_until(&mut app, |app| {
+            let assets = app.world().resource::<AssetServer>();
+            let sets = &app.world().resource::<LevelSets>().0;
+            !sets.is_empty()
+                && sets
+                    .values()
+                    .all(|set| assets.is_loaded_with_dependencies(set))
+        });
+        for _ in 0..5 {
+            app.update();
+        }
+        assert_eq!(state(&app), AppState::Loading);
+        let water_wheel = app
+            .world()
+            .resource::<AssetServer>()
+            .load("models/water_wheel.glb");
+        app.insert_resource(MachineModels { water_wheel });
+        update_until(&mut app, |app| state(app) == AppState::Menu);
+    }
+
+    #[test]
+    fn a_missing_model_is_reported() {
+        let mut app = loading(Some("models/missing.glb"));
+        for _ in 0..500 {
+            app.update();
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            let mut texts = app.world_mut().query::<&Text>();
+            if texts
+                .iter(app.world())
+                .any(|text| text.0.contains("water_wheel.glb"))
+            {
+                return;
+            }
+        }
+        panic!("no message about the model");
     }
 
     #[test]

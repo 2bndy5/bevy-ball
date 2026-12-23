@@ -44,6 +44,49 @@ pub struct Goal;
 #[derive(Debug, Clone, Default)]
 pub struct Hole;
 
+/// Flowing water: balls float along on it, and it turns water wheels. Its surface is the top of
+/// its (box-shaped) brush. Texture it with `water`.
+#[solid_class(
+    base(Visibility),
+    hooks(SceneHooks::new().convex_collider().with(Sensor)),
+)]
+#[derive(Debug, Clone)]
+pub struct River {
+    /// Which way it flows, in degrees, as for a `ball_start`: 0 is along +X.
+    #[class(default = 0.0)]
+    pub angle: f32,
+    /// How fast it flows, in metres per second.
+    #[class(default = 1.6)]
+    pub speed: f32,
+}
+
+impl Default for River {
+    fn default() -> Self {
+        Self {
+            angle: 0.0,
+            speed: 1.6,
+        }
+    }
+}
+
+impl River {
+    /// The water's velocity, in Bevy's axes (the editor's +X is Bevy's -Z).
+    pub fn flow(&self) -> Vec3 {
+        Quat::from_rotation_y(self.angle.to_radians()) * Vec3::NEG_Z * self.speed
+    }
+}
+
+/// A water wheel, placed by the middle of its axle. It needs a [`River`] under it, flowing the
+/// way its angle points. See [`crate::machines::water_wheel`].
+#[point_class(
+    base(Transform, Visibility),
+    model("models/water_wheel.glb"),
+    color(120 80 40),
+    size(-104 -32 -104, 104 32 104),
+)]
+#[derive(Debug, Clone, Default)]
+pub struct WaterWheel;
+
 /// A coin to collect.
 #[point_class(base(Transform, Visibility), color(255 200 0), size(-12 -12 -12, 12 12 12))]
 #[derive(Debug, Clone)]
