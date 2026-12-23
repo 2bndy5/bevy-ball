@@ -16,8 +16,8 @@ co-op puzzle mini-game will be simultaneous.
 
 ## Goals
 
-- A six-hole course *(proposal)*: two gentle holes, the windmill, the tunnels, the water wheel,
-  and one that combines ideas.
+- A seven-hole course *(proposal)*: three plain holes, the water wheel, the windmill, the tunnels,
+  and one that combines them.
 - 1 to 4 players *(proposal)*, picked from the profiles.
 - Everyone uses their own controller when there are enough; passing one around is the fallback
   **(owner)**, for any mini-game where taking turns makes sense.
@@ -40,7 +40,7 @@ Each part is playable, and gets its own plan and pull request.
 
 1. **Putting:** shots, the cup, par, scorecard, turns, saves, and three plain holes.
 2. **Machines:** the Blender pipeline, windmill, tunnels, river and wheel, and their holes. Built in
-   steps: first the river, the wheel and their hole (2a), then the rest.
+   steps: first the river, the wheel and their hole (2a), then the rest (2b).
 3. **Bumping:** one stroke each with every ball on the course; the farthest from the cup goes next.
    This is the end goal **(owner)**, so parts 1 and 2 must not assume there's only one ball.
 

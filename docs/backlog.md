@@ -53,9 +53,8 @@ Format: `- [ ] **area**: problem — where — (found in)`.
   can start scrolled down; reset it when switching — `src/menu/stats.rs` — (putt part 2a review)
 - [ ] **loading**: a failed model or level set blocks the whole game; the message should say to
   reload — `src/level/mod.rs` `start_when_level_sets_load` — (putt part 2a review)
-- [ ] **levels**: on Watermill a dead-straight first putt hits the divider's nose and rolls back:
-  turn or move the tee, unless having to pick a lane is the point; and a full-power putt from the
-  lower green back at the weir can hop the low outer wall (2 of 240) —
+- [ ] **levels**: on Watermill a full-power putt from the lower green back at the weir can hop the
+  low outer wall (2 of 240) —
   `tools/levels/putt/04_watermill.nu` — (putt part 2a review)
 - [ ] **camera**: the wheel's buckets hide the ball for about two seconds as it's lifted —
   `src/camera.rs` — (putt part 2a)
