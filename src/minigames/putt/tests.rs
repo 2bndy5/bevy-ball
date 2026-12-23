@@ -537,3 +537,107 @@ fn leaving_clears_the_round() {
     let holes = &app.world().resource::<Save>().0.putt.holes;
     assert!(holes["putt/a.map"].contains_key("Ana"), "Ana had finished");
 }
+
+/// Something pushes the current player's ball, at this speed.
+fn push(app: &mut App, speed: f32) {
+    let member = current(app);
+    let mut query = app.world_mut().query::<(&PuttBall, &mut LinearVelocity)>();
+    for (ball, mut velocity) in query.iter_mut(app.world_mut()) {
+        if ball.member == member {
+            velocity.0 = Vec3::X * speed;
+        }
+    }
+    app.update();
+    app.update();
+}
+
+/// One putt played, and the next one being aimed from `LIE`.
+fn aiming_from_a_lie() -> App {
+    let mut app = practice();
+    shoot(&mut app);
+    stop_at(&mut app, LIE, STILL);
+    // Aimed with the keys, which stays put.
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::ArrowUp);
+    app.update();
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .reset_all();
+    app.update();
+    assert!(app.world().resource::<aim::Aim>().0.is_some());
+    app
+}
+
+const LIE: Vec3 = Vec3::new(3.0, 0.25, -4.0);
+
+#[test]
+fn a_pushed_ball_rolls_again() {
+    let mut app = aiming_from_a_lie();
+    push(&mut app, 1.0);
+    assert_eq!(phase(&app), PuttPhase::Rolling);
+    assert_eq!(app.world().resource::<aim::Aim>().0, None);
+    let there = Vec3::new(5.0, 0.25, -4.0);
+    stop_at(&mut app, there, STILL);
+    assert_eq!(
+        (phase(&app), round(&app).strokes(0)),
+        (PuttPhase::Aiming, 1)
+    );
+    assert_eq!(balls(&mut app), [(0, there, 0.0)]);
+}
+
+#[test]
+fn a_pushed_ball_can_still_sink() {
+    let mut app = aiming_from_a_lie();
+    push(&mut app, 1.0);
+    touch_sensor(&mut app, Hole);
+    for _ in 0..15 {
+        app.update();
+    }
+    assert_eq!(phase(&app), PuttPhase::Scorecard);
+    assert_eq!(round(&app).total(0), 1);
+}
+
+#[test]
+fn a_pushed_ball_off_the_course_is_free() {
+    let mut app = aiming_from_a_lie();
+    push(&mut app, 1.0);
+    app.world_mut().trigger(OffCourse { member: 0 });
+    app.update();
+    assert_eq!(
+        (phase(&app), round(&app).strokes(0)),
+        (PuttPhase::Aiming, 1)
+    );
+    assert_eq!(balls(&mut app), [(0, LIE, 0.0)]);
+    // The next putt counts as usual again.
+    shoot(&mut app);
+    app.world_mut().trigger(OffCourse { member: 0 });
+    app.update();
+    assert_eq!(round(&app).strokes(0), 3);
+}
+
+#[test]
+fn a_ball_pushed_into_a_jam_goes_back_to_the_last_putt() {
+    // Not to where it lay: whatever pushed it into the jam would do so again.
+    let mut app = aiming_from_a_lie();
+    push(&mut app, 1.0);
+    let held = Resting {
+        held: true,
+        ..STILL
+    };
+    stop_at(&mut app, Vec3::ZERO, held);
+    assert_eq!(
+        (phase(&app), round(&app).strokes(0)),
+        (PuttPhase::Aiming, 1)
+    );
+    assert_eq!(balls(&mut app), [(0, TEE + Vec3::Y * BALL_RADIUS, 0.0)]);
+}
+
+#[test]
+fn trembling_does_not_drop_the_aim() {
+    let mut app = aiming_from_a_lie();
+    let aim = app.world().resource::<aim::Aim>().0;
+    push(&mut app, 0.04);
+    assert_eq!(phase(&app), PuttPhase::Aiming);
+    assert_eq!(app.world().resource::<aim::Aim>().0, aim);
+}

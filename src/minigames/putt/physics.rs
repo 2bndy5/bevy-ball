@@ -14,7 +14,7 @@ use crate::{
 /// How quickly a rolling ball slows down, in m/s².
 pub const ROLL_DECELERATION: f32 = 0.8;
 /// Slower than this (m/s) counts as still...
-const STILL_SPEED: f32 = 0.05;
+pub const STILL_SPEED: f32 = 0.05;
 /// ...and after this many seconds of being still, the ball is at rest.
 const REST_AFTER: f32 = 0.5;
 /// A ball still moving after this many seconds is stuck in something.

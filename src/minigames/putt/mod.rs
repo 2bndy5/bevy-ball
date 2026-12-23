@@ -8,7 +8,7 @@
 //! - [`aim`]: reading the player's device, and the arrow.
 //! - [`physics`]: rolling to a stop, the cup, leaving the course.
 //! - [`hud`]: everything on screen.
-use avian3d::prelude::{Collider, SimpleCollider};
+use avian3d::prelude::{Collider, LinearVelocity, SimpleCollider};
 use bevy::{ecs::system::SystemParam, prelude::*};
 use bevy_trenchbroom::physics::SceneCollidersReady;
 
@@ -95,6 +95,13 @@ struct Tee {
 #[derive(Component, Debug, Clone, Copy)]
 struct HitFrom(Vec3);
 
+/// Something pushed this ball after it had come to rest, so its roll isn't a putt.
+#[derive(Component, Debug, Clone, Copy)]
+struct Pushed {
+    /// Where it lay.
+    from: Vec3,
+}
+
 pub struct PuttPlugin;
 
 impl Plugin for PuttPlugin {
@@ -120,6 +127,7 @@ impl Plugin for PuttPlugin {
                     aim::turn_camera
                         .run_if(in_state(PuttPhase::Aiming).or_else(in_state(PuttPhase::Rolling))),
                     aim::locate_ball,
+                    notice_push.run_if(in_state(PuttPhase::Aiming)),
                     // Also while the ball rolls: dragging turns the camera then.
                     aim::read_aim.run_if(
                         in_state(PuttPhase::Rolling)
@@ -190,6 +198,7 @@ struct Flow<'w, 's> {
             &'static PuttBall,
             &'static Transform,
             &'static HitFrom,
+            Option<&'static Pushed>,
         ),
     >,
     cameras: Query<'w, 's, &'static PlayerCamera>,
@@ -258,11 +267,18 @@ impl Flow<'_, '_> {
             .balls
             .iter()
             .find(|(_, ball, ..)| ball.member == member)
-            .map(|(.., from)| from.0);
+            .map(|(.., from, _)| from.0);
         let yaw = self.cameras.iter().next().map_or(0.0, |camera| camera.yaw);
         if let Some(from) = from {
             self.place_ball(member, from, yaw);
         }
+    }
+
+    /// Puts `member`'s ball down at `position`, looking the same way, to putt again.
+    fn put_back(&mut self, member: usize, position: Vec3) {
+        let yaw = self.cameras.iter().next().map_or(0.0, |camera| camera.yaw);
+        self.place_ball(member, position, yaw);
+        self.next_phase.set(PuttPhase::Aiming);
     }
 
     /// `member`'s ball is done moving: they putt again, or the next player does, or the hole
@@ -485,7 +501,7 @@ fn on_shoot(shoot: On<Shoot>, phase: Option<Res<State<PuttPhase>>>, mut flow: Fl
         return;
     };
     let member = party.current;
-    let Some((entity, _, at, _)) = flow
+    let Some((entity, _, at, ..)) = flow
         .balls
         .iter()
         .find(|(_, ball, ..)| ball.member == member)
@@ -498,7 +514,35 @@ fn on_shoot(shoot: On<Shoot>, phase: Option<Res<State<PuttPhase>>>, mut flow: Fl
         Resting::default(),
         launch(shoot.0),
     ));
+    flow.commands.entity(entity).remove::<Pushed>();
     flow.next_phase.set(PuttPhase::Rolling);
+}
+
+/// While they aim, a sail may still knock their ball away. The aim is off then, and
+/// [`watch_ball`] waits for the ball to stop again. It costs nothing.
+fn notice_push(
+    party: Option<Res<Party>>,
+    mut balls: Query<(Entity, &PuttBall, &Transform, &LinearVelocity, &mut Resting)>,
+    mut aiming: ResMut<aim::Aiming>,
+    mut aim: ResMut<aim::Aim>,
+    mut next_phase: ResMut<NextState<PuttPhase>>,
+    mut commands: Commands,
+) {
+    let Some(party) = party else { return };
+    for (entity, ball, at, velocity, mut resting) in &mut balls {
+        // Not up and down: a ball that was just put down settles a little.
+        if ball.member != party.current || velocity.xz().length() < physics::STILL_SPEED {
+            continue;
+        }
+        *resting = Resting::default();
+        *aiming = default();
+        *aim = default();
+        commands.entity(entity).insert(Pushed {
+            from: at.translation,
+        });
+        commands.trigger(Announce("Your ball was pushed".into()));
+        next_phase.set(PuttPhase::Rolling);
+    }
 }
 
 /// The ball dropped in. [`watch_ball`] moves on after a moment.
@@ -528,6 +572,18 @@ fn on_off_course(off: On<OffCourse>, mut flow: Flow) {
     let member = off.member;
     let Some(round) = &mut flow.round else { return };
     if round.0.finished(member) {
+        return;
+    }
+    let pushed = flow
+        .balls
+        .iter()
+        .find(|(_, ball, ..)| ball.member == member)
+        .and_then(|(.., pushed)| pushed.copied());
+    if let Some(Pushed { from }) = pushed {
+        // They didn't hit it there. Back to where it lay.
+        flow.commands
+            .trigger(Announce("Pushed off! No extra stroke".into()));
+        flow.put_back(member, from);
         return;
     }
     round.0.fell(member);
