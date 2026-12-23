@@ -1,6 +1,6 @@
 # Putt design
 
-Date: 2026-12-22 · Status: awaiting owner approval
+Date: 2026-12-22 · Status: approved by the owner
 
 Marks: **(owner)** the owner decided it. *(proposal)* my call; easy to change before we build.
 
