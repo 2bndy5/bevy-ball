@@ -210,3 +210,19 @@ fn every_shot_from_under_the_sails() {
     );
     no_bad(&results);
 }
+
+#[test]
+#[ignore = "takes a while: run it after changing the windmill, the hole or the ball"]
+fn every_shot_from_anywhere_at_the_windmill() {
+    let mut spots = Vec::new();
+    for x in [60.0, 240.0, 400.0] {
+        spots.extend([-70.0, 0.0, 70.0].map(|y| Vec3::new(x, y, 0.0)));
+    }
+    spots.extend([250.0, 420.0].map(|x| Vec3::new(x, -140.0, 0.0)));
+    for x in [620.0, 780.0, 1060.0] {
+        spots.extend([-140.0, -60.0, 0.0, 70.0].map(|y| Vec3::new(x, y, -24.0)));
+    }
+    rough_play(HOLE, &spots, |at| {
+        !(GATEWAY.start + 4.0..GATEWAY.end - 8.0).contains(&at.x) || at.y.abs() > 96.0
+    });
+}

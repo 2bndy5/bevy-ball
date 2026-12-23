@@ -23,6 +23,7 @@ use crate::{
     state::StatePlugin,
 };
 
+mod tunnels;
 mod watermill;
 mod windmill;
 
@@ -200,6 +201,44 @@ impl Course {
             end => panic!("{end:?} at {}", self.at()),
         }
     }
+}
+
+/// Putts from each of `spots` in twelve directions, softly and at full power, as players do after
+/// a bad shot. Each must sink, or stop where `playable` says, or be given back. A very few may
+/// leave the course: at full power, the cup's far edge can throw a ball over any fair wall.
+fn rough_play(file: &str, spots: &[Vec3], playable: impl Fn(Vec3) -> bool + Sync) {
+    let mut shots = Vec::new();
+    for &spot in spots {
+        for i in 0..12 {
+            let way = Vec2::from_angle(i as f32 * std::f32::consts::TAU / 12.0 + 0.1);
+            shots.extend([3.5, MAX_SPEED].map(|speed| (spot, way, speed)));
+        }
+    }
+    let ends = volley(file, &shots, |course, &(spot, way, speed)| {
+        course.place(spot);
+        course.putt(spot.xy() + way * 100.0, speed);
+        let end = course.roll_out(|_| false).unwrap();
+        let at = course.at();
+        let bad = match end {
+            End::Rest => !playable(at),
+            End::Endless => true,
+            End::Jammed | End::Sunk | End::Off => false,
+        };
+        if bad || matches!(end, End::Jammed | End::Off) {
+            println!("  {end:?} at {at:.0} (from {spot}, towards {way:.2}, speed {speed})");
+        }
+        (end, bad)
+    });
+    let count = |end| ends.iter().filter(|(e, _)| *e == end).count();
+    println!(
+        "{file} from anywhere: {} shots, {} sunk, {} given back, {} off",
+        ends.len(),
+        count(End::Sunk),
+        count(End::Jammed),
+        count(End::Off),
+    );
+    assert!(!ends.iter().any(|(_, bad)| *bad));
+    assert!(count(End::Off) * 100 < ends.len());
 }
 
 /// Plays every shot on half the cores, each thread on its own copy of the hole.

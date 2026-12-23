@@ -37,15 +37,15 @@ map [
         ...(cup-floor [592 -168 $BOTTOM] [1088 96 $LOWER] [960 0])
         (box [576 -96 $LOWER] [800 -88 0] wall)
 
-        # The outer walls.
+        # The outer walls, 40 high round the lower green: full-power putts hop over lower ones.
         (box [-16 -112 $BOTTOM] [0 112 24] wall)
         (box [0 96 $BOTTOM] [576 112 24] wall)
-        (box [576 96 $BOTTOM] [1088 112 0] wall)
+        (box [576 96 $BOTTOM] [1088 112 16] wall)
         (box [0 -112 $BOTTOM] [224 -96 24] wall)
         (box [208 -184 $BOTTOM] [224 -112 24] wall)
         (box [224 -184 $BOTTOM] [592 -168 24] wall)
-        (box [592 -184 $BOTTOM] [1088 -168 0] wall)
-        (box [1088 -184 $BOTTOM] [1104 112 0] wall)
+        (box [592 -184 $BOTTOM] [1088 -168 16] wall)
+        (box [1088 -184 $BOTTOM] [1104 112 16] wall)
     ])
     (entity ball_start { origin: "64 0 0", angle: 0 })
     (cup-hole [960 0] $LOWER)

@@ -53,7 +53,7 @@ def face [a: list, b: list, c: list, inside: list, texture: string] {
 }
 
 # A brush from faces given as lists of 3+ of its corner points (only the first three are used).
-def brush-from [vertices: list, faces: list, texture: string] {
+export def brush-from [vertices: list, faces: list, texture: string] {
     let inside = vmean $vertices
     let lines = $faces | each {|f| face $f.0 $f.1 $f.2 $inside $texture }
     ["{" ...$lines "}"] | str join "\n"
