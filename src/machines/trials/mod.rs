@@ -26,6 +26,7 @@ use crate::{
 mod tunnels;
 mod watermill;
 mod windmill;
+mod works;
 
 /// Longer than this from putt to outcome counts as stuck, in seconds.
 const TOO_LONG: f32 = 20.0;

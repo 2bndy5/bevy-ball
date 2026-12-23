@@ -102,7 +102,7 @@ fn nothing_gets_stuck_on_the_divider() {
 
 /// Plays on from wherever the ball is. A plain player: along the lower green to the foot of the
 /// ramp, up it, and at the cup.
-fn play_on(mill: &mut Course) -> usize {
+pub(super) fn play_on(mill: &mut Course) -> usize {
     for stroke in 2..=10 {
         let at = mill.at();
         let to = |target: Vec2, extra: f32| roll(target.distance(at.xy()), extra);

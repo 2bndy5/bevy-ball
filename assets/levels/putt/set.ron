@@ -8,5 +8,6 @@
         (file: "04_watermill.map", title: "Watermill", rules: Putt(par: 3)),
         (file: "05_windmill.map", title: "Windmill", rules: Putt(par: 3)),
         (file: "06_tunnels.map", title: "Tunnels", rules: Putt(par: 3)),
+        (file: "07_works.map", title: "The Works", rules: Putt(par: 4)),
     ],
 )
