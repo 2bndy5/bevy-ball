@@ -47,6 +47,18 @@ pub fn stars_for_win(goals: StarGoals, time_left: f32, coins: u32) -> Stars {
     ]
 }
 
+/// The stars a putt hole earns: sinking it, making par, beating par.
+pub fn stars_for_hole(par: u32, strokes: u32, sunk: bool) -> Stars {
+    [sunk, sunk && strokes <= par, sunk && strokes < par]
+}
+
+/// The key a putt course's records are saved under: its hole files, in order, joined by `+`. A
+/// course that gains or loses holes gets a new key, because totals over different holes can't be
+/// compared.
+pub fn course_key(files: &[&str]) -> String {
+    files.join("+")
+}
+
 /// The key a level's records are saved under: the mini-game and the level's file, e.g.
 /// `"original/03_ramp_up.map"`. File names (not positions in `set.ron`) keep saves stable when
 /// levels are reordered or added.
@@ -65,6 +77,10 @@ pub struct SaveData {
     pub profiles: Vec<String>,
     /// Per level (see [`level_key`]): each profile's record and the top ten.
     pub levels: BTreeMap<String, LevelRecord>,
+    /// Putt's records. Saves from before putt don't have this; `default` fills in an empty one,
+    /// which is why adding it needs no new [`SAVE_VERSION`].
+    #[serde(default)]
+    pub putt: PuttRecords,
 }
 
 impl Default for SaveData {
@@ -74,8 +90,43 @@ impl Default for SaveData {
             active_profile: None,
             profiles: Vec::new(),
             levels: BTreeMap::new(),
+            putt: PuttRecords::default(),
         }
     }
+}
+
+/// Every putt record.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct PuttRecords {
+    /// Per hole (see [`level_key`]), each profile's record.
+    pub holes: BTreeMap<String, BTreeMap<String, PuttHole>>,
+    /// Per course (see [`course_key`]), bests and the top ten.
+    pub courses: BTreeMap<String, CourseRecord>,
+}
+
+/// A profile's record on one putt hole.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct PuttHole {
+    /// Stars earned so far, over all tries.
+    pub stars: Stars,
+    /// The fewest strokes it took to sink, if they ever have.
+    pub fewest_strokes: Option<u32>,
+}
+
+/// One course's records.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct CourseRecord {
+    /// Each profile's lowest total.
+    pub best: BTreeMap<String, u32>,
+    /// The lowest totals by anyone, best first; at most [`TOP_TEN`].
+    pub top_ten: Vec<CourseEntry>,
+}
+
+/// One finished course on the leaderboard.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CourseEntry {
+    pub profile: String,
+    pub total: u32,
 }
 
 /// One level's records.
@@ -198,6 +249,45 @@ impl SaveData {
         }
     }
 
+    /// Records `profile` finishing a putt hole: stars add up over tries, and the fewest strokes
+    /// are kept if they sank it.
+    pub fn record_hole(&mut self, key: &str, profile: &str, par: u32, strokes: u32, sunk: bool) {
+        let hole = self.putt.holes.entry(key.to_string()).or_default();
+        let mine = hole.entry(profile.to_string()).or_default();
+        for (held, earned) in mine
+            .stars
+            .iter_mut()
+            .zip(stars_for_hole(par, strokes, sunk))
+        {
+            *held |= earned;
+        }
+        if sunk {
+            mine.fewest_strokes = Some(mine.fewest_strokes.map_or(strokes, |n| n.min(strokes)));
+        }
+    }
+
+    /// Records `profile` finishing a whole putt course. Returns their place on its top ten
+    /// (0 = first), if they made it.
+    pub fn record_course(&mut self, key: &str, profile: &str, total: u32) -> Option<usize> {
+        let course = self.putt.courses.entry(key.to_string()).or_default();
+        course
+            .best
+            .entry(profile.to_string())
+            .and_modify(|best| *best = total.min(*best))
+            .or_insert(total);
+        // Behind everyone at least as good: ties stay behind earlier rounds.
+        let position = course.top_ten.partition_point(|entry| entry.total <= total);
+        if position >= TOP_TEN {
+            return None;
+        }
+        let profile = profile.to_string();
+        course
+            .top_ten
+            .insert(position, CourseEntry { profile, total });
+        course.top_ten.truncate(TOP_TEN);
+        Some(position)
+    }
+
     /// Makes a profile called `name` (trimmed) and makes it the active one.
     pub fn add_profile(&mut self, name: &str) -> Result<String, NameError> {
         let name = name.trim();
@@ -237,15 +327,29 @@ impl SaveData {
             level.per_profile.remove(name);
             level.top_ten.retain(|entry| entry.profile != name);
         }
+        for hole in self.putt.holes.values_mut() {
+            hole.remove(name);
+        }
+        for course in self.putt.courses.values_mut() {
+            course.best.remove(name);
+            course.top_ten.retain(|entry| entry.profile != name);
+        }
     }
 
-    /// All the stars a profile holds, over every level.
+    /// All the stars a profile holds, over every level and putt hole.
     pub fn profile_star_total(&self, profile: &str) -> u32 {
-        self.levels
+        let levels = self
+            .levels
             .values()
             .filter_map(|level| level.per_profile.get(profile))
-            .map(|mine| star_count(mine.stars))
-            .sum()
+            .map(|mine| mine.stars);
+        let holes = self
+            .putt
+            .holes
+            .values()
+            .filter_map(|hole| hole.get(profile))
+            .map(|mine| mine.stars);
+        levels.chain(holes).map(star_count).sum()
     }
 
     /// Whether a profile has this name, ignoring upper/lower case.
@@ -273,6 +377,67 @@ mod tests {
         assert_eq!(stars_for_win(GOALS, 34.9, 2), [false, true, false]);
         assert_eq!(stars_for_win(GOALS, 35.0, 3), [true; 3]);
         assert_eq!(star_count([true, false, true]), 2);
+    }
+
+    #[test]
+    fn hole_stars() {
+        assert_eq!(stars_for_hole(3, 4, true), [true, false, false]);
+        assert_eq!(stars_for_hole(3, 3, true), [true, true, false]);
+        assert_eq!(stars_for_hole(3, 2, true), [true; 3]);
+        assert_eq!(stars_for_hole(3, 10, false), [false; 3]);
+    }
+
+    #[test]
+    fn hole_records_keep_the_best() {
+        let mut save = SaveData::default();
+        save.record_hole("putt/a.map", "Sam", 3, 10, false);
+        assert_eq!(save.putt.holes["putt/a.map"]["Sam"], PuttHole::default());
+        for strokes in [4, 2, 5] {
+            save.record_hole("putt/a.map", "Sam", 3, strokes, true);
+        }
+        let mine = &save.putt.holes["putt/a.map"]["Sam"];
+        assert_eq!((mine.fewest_strokes, mine.stars), (Some(2), [true; 3]));
+    }
+
+    #[test]
+    fn course_top_ten_is_lowest_first() {
+        let mut save = SaveData::default();
+        let key = course_key(&["a.map", "b.map"]);
+        let ranks: Vec<_> = [("A", 9), ("B", 7), ("C", 7), ("A", 12)]
+            .into_iter()
+            .map(|(name, total)| save.record_course(&key, name, total))
+            .collect();
+        assert_eq!(ranks, [Some(0), Some(0), Some(1), Some(3)]);
+        let course = &save.putt.courses[&key];
+        let table: Vec<_> = course
+            .top_ten
+            .iter()
+            .map(|entry| (entry.profile.as_str(), entry.total))
+            .collect();
+        assert_eq!(table, [("B", 7), ("C", 7), ("A", 9), ("A", 12)]);
+        assert_eq!(course.best["A"], 9);
+        for _ in 0..6 {
+            save.record_course(&key, "D", 12);
+        }
+        assert_eq!(save.record_course(&key, "E", 13), None);
+        assert_eq!(save.putt.courses[&key].top_ten.len(), TOP_TEN);
+        assert_ne!(key, course_key(&["a.map", "b.map", "c.map"]));
+    }
+
+    #[test]
+    fn putt_counts_in_star_totals_and_deletes() {
+        let mut save = SaveData::default();
+        save.add_profile("Sam").unwrap();
+        save.record_win(KEY, "Sam", GOALS, 0.0, 3);
+        save.record_hole("putt/a.map", "Sam", 3, 3, true);
+        save.record_course("a.map", "Sam", 3);
+        save.record_course("a.map", "Bo", 4);
+        assert_eq!(save.profile_star_total("Sam"), 3);
+        save.delete_profile("Sam");
+        assert_eq!(save.profile_star_total("Sam"), 0);
+        let course = &save.putt.courses["a.map"];
+        assert_eq!((course.top_ten.len(), course.best.len()), (1, 1));
+        assert!(!save.putt.holes["putt/a.map"].contains_key("Sam"));
     }
 
     #[test]
