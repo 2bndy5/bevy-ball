@@ -151,6 +151,11 @@ impl Round {
         true
     }
 
+    /// Whether everyone has finished the last hole.
+    pub fn over(&self) -> bool {
+        self.on_last_hole() && (0..self.players()).all(|player| self.finished(player))
+    }
+
     pub fn on_last_hole(&self) -> bool {
         self.hole + 1 == self.holes()
     }

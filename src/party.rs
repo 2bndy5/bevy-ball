@@ -56,19 +56,17 @@ pub fn usable(device: Device, gamepads: &[Entity]) -> Device {
     }
 }
 
-/// Whether a device has to change hands before `next` plays. `previous` is whoever played last;
-/// on a round's first turn (`None`) nobody has, so it's whether `next` shares their device with
-/// anyone.
+/// Whether a device may have to change hands before `next` plays: they share theirs with anyone,
+/// and didn't just play themselves. `previous` is whoever played last (`None` on a hole's first
+/// turn). It needn't be them who holds the device: someone with their own may have played in
+/// between.
 pub fn must_pass(party: &Party, previous: Option<usize>, next: usize, gamepads: &[Entity]) -> bool {
     let device = |member: usize| usable(party.members[member].device, gamepads);
     let shared = |other: usize| {
         let (a, b) = (device(next), device(other));
         a == b || a == Device::Any || b == Device::Any
     };
-    match previous {
-        Some(previous) => previous != next && shared(previous),
-        None => (0..party.members.len()).any(|other| other != next && shared(other)),
-    }
+    previous != Some(next) && (0..party.members.len()).any(|other| other != next && shared(other))
 }
 
 /// The device something was just pressed on, if any.
@@ -132,6 +130,10 @@ mod tests {
         assert!(!must_pass(&own, Some(0), 1, &[a, b]));
         assert!(must_pass(&own, Some(0), 1, &[a]), "their gamepad is gone");
         assert!(!must_pass(&Party::solo("Sam".into()), None, 0, &[]));
+        // Someone with their own gamepad played in between: the keyboard still changes hands.
+        let mixed = party(&[KEYS, Device::Gamepad(a), KEYS]);
+        assert!(must_pass(&mixed, Some(1), 2, &[a]));
+        assert!(!must_pass(&mixed, Some(0), 1, &[a]));
     }
 
     #[test]

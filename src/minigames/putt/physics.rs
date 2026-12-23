@@ -154,14 +154,18 @@ fn report_balls(
         let below = bounds
             .as_ref()
             .is_some_and(|bounds| fell_below(transform.translation.y, bounds, FALL_MARGIN));
-        if sunk.contains(&entity) {
-            commands.trigger(Sunk { member });
-        } else if below || fallen.contains(&entity) {
-            commands.trigger(OffCourse { member });
-        } else {
+        let sunk = sunk.contains(&entity);
+        if !sunk && !below && !fallen.contains(&entity) {
             continue;
         }
-        commands.entity(entity).insert(Done);
+        // Mark it before triggering: observers may despawn the ball, and inserting on an entity
+        // that's gone panics. (`try_insert` forgives one despawned earlier this frame.)
+        commands.entity(entity).try_insert(Done);
+        if sunk {
+            commands.trigger(Sunk { member });
+        } else {
+            commands.trigger(OffCourse { member });
+        }
     }
 }
 

@@ -109,10 +109,15 @@ fn fade_banner(time: Res<Time>, mut banners: Query<(&mut Banner, &mut Text)>) {
     }
 }
 
-fn hint(device: Device) -> &'static str {
+fn hint(device: Device, any_gamepad: bool) -> &'static str {
     match device {
         Device::Gamepad(_) => "Pull the left stick back, then press A",
-        Device::Any | Device::KeyboardPointer => "Drag back from the ball, then let go",
+        Device::Any if any_gamepad => {
+            "Pull the left stick back and press A, or drag back from the ball"
+        }
+        Device::Any | Device::KeyboardPointer => {
+            "Drag back from the ball and let go, or use the arrows and Space"
+        }
     }
 }
 
@@ -139,7 +144,9 @@ fn update_hud(
                 let stroke = taken + (*phase.get() == PuttPhase::Aiming) as u32;
                 format!("{}   Stroke {stroke}", party.members[party.current].profile)
             }
-            HudField::Hint if *phase.get() == PuttPhase::Aiming => hint(devices.current()).into(),
+            HudField::Hint if *phase.get() == PuttPhase::Aiming => {
+                hint(devices.current(), devices.any_gamepad()).into()
+            }
             HudField::Turn | HudField::Hint => String::new(),
         };
         // Only marks the text changed (and re-laid-out) when it differs.
@@ -359,6 +366,16 @@ mod tests {
                 "Maximiliana1    2    -       2",
             ]
         );
+    }
+
+    #[test]
+    fn hints_name_what_the_player_can_use() {
+        let pad = Device::Gamepad(Entity::PLACEHOLDER);
+        assert!(hint(pad, true).contains("stick") && !hint(pad, true).contains("rag"));
+        let keys = hint(Device::KeyboardPointer, true);
+        assert!(keys.contains("rag") && keys.contains("arrows") && !keys.contains("stick"));
+        assert!(hint(Device::Any, true).contains("stick"));
+        assert!(!hint(Device::Any, false).contains("stick"));
     }
 
     #[test]

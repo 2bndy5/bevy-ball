@@ -107,6 +107,10 @@ impl Devices<'_, '_> {
         })
     }
 
+    pub fn any_gamepad(&self) -> bool {
+        !self.gamepads.is_empty()
+    }
+
     /// The keyboard, if the current player may use it.
     fn keys(&self) -> Option<&ButtonInput<KeyCode>> {
         let allowed = !matches!(self.current(), Device::Gamepad(_));
@@ -141,7 +145,13 @@ impl Devices<'_, '_> {
             }
             if let Some(finger) = finger {
                 return if let Some(touch) = touches.get_released(finger) {
-                    Pointer::Released(touch.position())
+                    // Lifted outside the window: called off, as with the mouse.
+                    let window = Rect::from_corners(Vec2::ZERO, window.size());
+                    if window.contains(touch.position()) {
+                        Pointer::Released(touch.position())
+                    } else {
+                        Pointer::Lost
+                    }
                 } else if let Some(touch) = touches.get_pressed(finger) {
                     Pointer::Held(touch.position())
                 } else {
@@ -573,6 +583,17 @@ mod tests {
             app.update();
             assert_eq!(shots(&app).len(), count, "{last:?}");
         }
+    }
+
+    #[test]
+    fn a_finger_lifted_off_the_window_calls_the_shot_off() {
+        let mut app = app(Device::Any);
+        let outside = Vec2::new(BALL.x, 725.0);
+        touch(&mut app, TouchPhase::Started, BALL);
+        touch(&mut app, TouchPhase::Moved, outside);
+        touch(&mut app, TouchPhase::Ended, outside);
+        app.update();
+        assert!(shots(&app).is_empty());
     }
 
     /// A gamepad with the left stick pulled back.

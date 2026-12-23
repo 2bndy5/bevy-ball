@@ -255,12 +255,19 @@ impl Flow<'_, '_> {
     }
 
     /// `member`'s ball is done moving: they putt again, or the next player does, or the hole
-    /// is over.
-    fn settle(&mut self, member: usize) {
+    /// is over. `put_back` returns the ball to where it was hit from first, if it stays.
+    fn settle(&mut self, member: usize, put_back: bool) {
         let Some(round) = &mut self.round else { return };
+        // A sunk ball was recorded when it dropped in.
+        let recorded = round.0.finished(member);
         let next = round.0.settle(member);
-        if next != Next::SamePlayer {
-            self.record_hole(member);
+        if !recorded && next != Next::SamePlayer {
+            self.record(member);
+        }
+        // Not when it's the next player's turn: `start_turn` clears finished players' balls, but
+        // can't see one spawned by a command that hasn't run yet.
+        if put_back && !matches!(next, Next::Player(_)) {
+            self.return_ball(member);
         }
         match next {
             Next::SamePlayer => self.next_phase.set(PuttPhase::Aiming),
@@ -269,10 +276,15 @@ impl Flow<'_, '_> {
                     self.start_turn(Some(member), tee);
                 }
             }
-            Next::HoleOver => {
-                self.record_course();
-                self.next_phase.set(PuttPhase::Scorecard);
-            }
+            Next::HoleOver => self.next_phase.set(PuttPhase::Scorecard),
+        }
+    }
+
+    /// Saves what's decided once `member` has finished the hole. Call it once for each.
+    fn record(&mut self, member: usize) {
+        self.record_hole(member);
+        if self.round.as_ref().is_some_and(|round| round.0.over()) {
+            self.record_course();
         }
     }
 
@@ -301,16 +313,13 @@ impl Flow<'_, '_> {
         }
     }
 
-    /// After the course's last hole, saves everyone's total.
+    /// Saves everyone's total, if this is the whole course.
     fn record_course(&mut self) {
         let (Some(round), Some(party), Some(save), Some(_)) =
             (&self.round, &self.party, &mut self.save, &self.course)
         else {
             return;
         };
-        if !round.0.on_last_hole() {
-            return;
-        }
         let files: Vec<&str> = self
             .levels
             .holes()
@@ -482,7 +491,7 @@ fn on_shoot(shoot: On<Shoot>, phase: Option<Res<State<PuttPhase>>>, mut flow: Fl
 }
 
 /// The ball dropped in. [`watch_ball`] moves on after a moment.
-fn on_sunk(sunk: On<Sunk>, mut flow: Flow) {
+fn on_sunk(sunk: On<Sunk>, phase: Option<Res<State<PuttPhase>>>, mut flow: Flow) {
     let Some(round) = &mut flow.round else { return };
     if round.0.finished(sunk.member) {
         return;
@@ -496,6 +505,12 @@ fn on_sunk(sunk: On<Sunk>, mut flow: Flow) {
         _ => "In the hole!",
     };
     flow.commands.trigger(Announce(cheer.into()));
+    // Now, not after the pause: they may quit during it.
+    flow.record(sunk.member);
+    // A ball that had come to rest can still drop in; `watch_ball` only watches rolling ones.
+    if phase.is_some_and(|phase| *phase.get() == PuttPhase::Aiming) {
+        flow.next_phase.set(PuttPhase::Rolling);
+    }
 }
 
 fn on_off_course(off: On<OffCourse>, mut flow: Flow) {
@@ -511,8 +526,7 @@ fn on_off_course(off: On<OffCourse>, mut flow: Flow) {
     } else {
         "Off the course: +1 stroke".into()
     }));
-    flow.return_ball(member);
-    flow.settle(member);
+    flow.settle(member, true);
 }
 
 fn out_of_strokes_text() -> String {
@@ -534,7 +548,7 @@ fn watch_ball(
         *enjoyed += time.delta_secs();
         if *enjoyed >= ENJOY_SECS {
             *enjoyed = 0.0;
-            flow.settle(member);
+            flow.settle(member, false);
         }
         return;
     }
@@ -552,10 +566,7 @@ fn watch_ball(
         flow.commands
             .trigger(Announce("Stuck! No extra stroke".into()));
     }
-    if stuck {
-        flow.return_ball(member);
-    }
-    flow.settle(member);
+    flow.settle(member, stuck);
 }
 
 /// Everything needed to swap the hole being played.

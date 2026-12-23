@@ -306,6 +306,92 @@ fn falling_returns_the_ball() {
     assert_eq!(balls(&mut app), [(0, first, 0.0)]);
 }
 
+/// The current player's ball touches a sensor with this marker, as physics would report it.
+fn touch_sensor(app: &mut App, marker: impl Bundle) {
+    let member = current(app);
+    let mut query = app.world_mut().query::<(Entity, &PuttBall)>();
+    let ball = query
+        .iter(app.world())
+        .find(|(_, ball)| ball.member == member)
+        .unwrap()
+        .0;
+    let sensor = app.world_mut().spawn(marker).id();
+    app.world_mut()
+        .write_message(avian3d::prelude::CollisionStart {
+            collider1: ball,
+            collider2: sensor,
+            body1: None,
+            body2: None,
+        });
+    // Physics reports run on the fixed timestep, which 100 ms always covers.
+    app.update();
+    app.update();
+}
+
+#[test]
+fn touching_a_fall_zone_returns_the_ball() {
+    let mut app = practice();
+    shoot(&mut app);
+    touch_sensor(&mut app, crate::level::FallZone);
+    assert_eq!(
+        (phase(&app), round(&app).strokes(0)),
+        (PuttPhase::Aiming, 2)
+    );
+    assert_eq!(balls(&mut app), [(0, TEE + Vec3::Y * BALL_RADIUS, 0.0)]);
+}
+
+#[test]
+fn falling_on_the_last_stroke_leaves_no_ball_behind() {
+    let mut app = course(SHARED);
+    app.world_mut().trigger(TakeTurn);
+    app.update();
+    for _ in 0..MAX_STROKES - 1 {
+        shoot(&mut app);
+        stop_at(&mut app, TEE, STILL);
+    }
+    shoot(&mut app);
+    touch_sensor(&mut app, crate::level::FallZone);
+    assert_eq!((phase(&app), current(&app)), (PuttPhase::Handover, 1));
+    let whose: Vec<usize> = balls(&mut app).iter().map(|ball| ball.0).collect();
+    assert_eq!(whose, [1], "only Bo's ball");
+}
+
+#[test]
+fn a_ball_that_drops_in_late_still_ends_the_hole() {
+    let mut app = practice();
+    shoot(&mut app);
+    stop_at(&mut app, TEE, STILL);
+    assert_eq!(phase(&app), PuttPhase::Aiming);
+    touch_sensor(&mut app, Hole);
+    for _ in 0..15 {
+        app.update();
+    }
+    assert_eq!(phase(&app), PuttPhase::Scorecard);
+    assert_eq!(round(&app).total(0), 1);
+}
+
+#[test]
+fn quitting_right_after_the_last_putt_keeps_the_result() {
+    let mut app = course(SHARED);
+    ace(&mut app);
+    ace(&mut app);
+    app.world_mut().trigger(NextHole);
+    app.update();
+    ready(&mut app);
+    ace(&mut app);
+    app.world_mut().trigger(TakeTurn);
+    app.update();
+    shoot(&mut app);
+    let member = current(&app);
+    app.world_mut().trigger(Sunk { member });
+    app.world_mut().trigger(BackToMenu);
+    app.update();
+    app.update();
+    let putt = &app.world().resource::<Save>().0.putt;
+    assert_eq!(putt.holes["putt/b.map"].len(), 2);
+    assert_eq!(putt.courses["a.map+b.map"].top_ten.len(), 2);
+}
+
 #[test]
 fn sinking_ends_the_hole_once() {
     let mut app = practice();
