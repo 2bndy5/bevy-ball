@@ -9,10 +9,12 @@ use super::frame::{BackButton, Header, spawn_frame, tile_node};
 use crate::{
     icons,
     minigames::putt::StartCourse,
-    party::{Device, MAX_PLAYERS, Member, Party, pressed_device},
+    party::{Device, MAX_PLAYERS, Member, Party, TurnOrder, default_order, pressed_device},
     save::Save,
     state::MenuScreen,
-    ui::{ButtonRole, DefaultFocus, Focusable, button, button_sized, label, with_icon},
+    ui::{
+        ButtonRole, DefaultFocus, Focusable, button, button_sized, button_with, label, with_icon,
+    },
 };
 
 /// What this screen's buttons do; also a component on each, so tests can find them.
@@ -20,6 +22,8 @@ use crate::{
 pub enum PartyAction {
     /// Profile `n` (index into `SaveData::profiles`) joins, or leaves again.
     Toggle(usize),
+    /// The other turn order.
+    Turns,
     /// Everyone's in.
     TeeOff,
 }
@@ -31,9 +35,27 @@ pub(super) struct PartySetup {
     picked: Vec<String>,
     /// While asking for controllers: the ones chosen so far, in the same order.
     devices: Option<Vec<Device>>,
+    /// The turn order that was showing when they pressed Tee off.
+    order: TurnOrder,
     /// The profile row to focus when the list is rebuilt.
     last_row: usize,
 }
+
+/// The turn order somebody chose, if they have. Until then it follows the gamepads.
+///
+/// Not part of [`PartySetup`]: a change to that rebuilds the list, which moves the focus.
+#[derive(Resource, Debug, Default)]
+struct OrderChoice(Option<TurnOrder>);
+
+impl OrderChoice {
+    fn order(&self, gamepads: usize) -> TurnOrder {
+        self.0.unwrap_or(default_order(gamepads))
+    }
+}
+
+/// The text on the Turns button.
+#[derive(Component)]
+struct TurnsLabel;
 
 impl PartySetup {
     /// Whether players are being asked for their controllers.
@@ -63,6 +85,7 @@ struct PartyFooter;
 
 pub(super) fn build(app: &mut App) {
     app.init_resource::<PartySetup>()
+        .init_resource::<OrderChoice>()
         .add_observer(on_action)
         .add_systems(OnEnter(MenuScreen::Party), spawn)
         .add_systems(
@@ -72,13 +95,20 @@ pub(super) fn build(app: &mut App) {
                 ask_for_devices.after(super::back_keys),
                 // Before `keep_focus`, so the new list's `DefaultFocus` is there in time.
                 rebuild.before(crate::ui::keep_focus),
+                show_turns,
             )
                 .chain()
                 .run_if(in_state(MenuScreen::Party)),
         );
 }
 
-fn spawn(mut commands: Commands, save: Res<Save>, mut setup: ResMut<PartySetup>) {
+fn spawn(
+    mut commands: Commands,
+    save: Res<Save>,
+    mut setup: ResMut<PartySetup>,
+    mut choice: ResMut<OrderChoice>,
+) {
+    choice.0 = None;
     let active = save.0.active_profile.clone();
     *setup = PartySetup {
         last_row: save
@@ -89,6 +119,7 @@ fn spawn(mut commands: Commands, save: Res<Save>, mut setup: ResMut<PartySetup>)
             .unwrap_or(0),
         picked: active.into_iter().collect(),
         devices: None,
+        order: TurnOrder::default(),
     };
     let frame = spawn_frame(
         &mut commands,
@@ -179,6 +210,15 @@ fn rebuild(
             }
         }
     });
+    if setup.picked.len() > 1 {
+        let action = PartyAction::Turns;
+        commands.entity(footer).with_child((
+            // `show_turns` fills in the text.
+            button_with((TurnsLabel, label("", 26.0)), action),
+            action,
+            ButtonRole::Menu,
+        ));
+    }
     if !setup.picked.is_empty() {
         let action = PartyAction::TeeOff;
         commands.entity(footer).with_child((
@@ -189,7 +229,22 @@ fn rebuild(
     }
 }
 
-fn start(commands: &mut Commands, picked: &[String], devices: &[Device]) {
+/// Keeps the Turns button's text right, also when a gamepad comes or goes.
+fn show_turns(
+    choice: Res<OrderChoice>,
+    gamepads: Query<(), With<Gamepad>>,
+    mut labels: Query<&mut Text, With<TurnsLabel>>,
+) {
+    let text = match choice.order(gamepads.iter().count()) {
+        TurnOrder::OneAtATime => "Turns: One at a time",
+        TurnOrder::Bumping => "Turns: Bumping",
+    };
+    for mut label in &mut labels {
+        label.set_if_neq(Text(text.into()));
+    }
+}
+
+fn start(commands: &mut Commands, picked: &[String], devices: &[Device], order: TurnOrder) {
     commands.insert_resource(Party {
         members: picked
             .iter()
@@ -200,7 +255,7 @@ fn start(commands: &mut Commands, picked: &[String], devices: &[Device]) {
             })
             .collect(),
         current: 0,
-        order: crate::party::TurnOrder::OneAtATime,
+        order,
     });
     commands.trigger(StartCourse);
 }
@@ -210,8 +265,10 @@ fn on_action(
     save: Res<Save>,
     gamepads: Query<(), With<Gamepad>>,
     mut setup: ResMut<PartySetup>,
+    mut choice: ResMut<OrderChoice>,
     mut commands: Commands,
 ) {
+    let shown = choice.order(gamepads.iter().count());
     match *action.event() {
         PartyAction::Toggle(i) => {
             let Some(name) = save.0.profiles.get(i) else {
@@ -224,16 +281,31 @@ fn on_action(
                 setup.picked.push(name.clone());
             }
         }
+        PartyAction::Turns => {
+            choice.0 = Some(match shown {
+                TurnOrder::OneAtATime => TurnOrder::Bumping,
+                TurnOrder::Bumping => TurnOrder::OneAtATime,
+            });
+        }
         PartyAction::TeeOff => match setup.picked.len() {
             0 => {}
-            1 => start(&mut commands, &setup.picked, &[Device::Any]),
+            1 => start(
+                &mut commands,
+                &setup.picked,
+                &[Device::Any],
+                TurnOrder::OneAtATime,
+            ),
             // Nothing to choose between: everyone shares the keyboard, mouse or screen.
             count if gamepads.is_empty() => start(
                 &mut commands,
                 &setup.picked,
                 &vec![Device::KeyboardPointer; count],
+                shown,
             ),
-            _ => setup.devices = Some(Vec::new()),
+            _ => {
+                setup.order = shown;
+                setup.devices = Some(Vec::new());
+            }
         },
     }
 }
@@ -266,6 +338,7 @@ fn ask_for_devices(
     let PartySetup {
         picked,
         devices: Some(devices),
+        order,
         ..
     } = &mut *setup
     else {
@@ -273,7 +346,7 @@ fn ask_for_devices(
     };
     devices.push(device);
     if devices.len() == picked.len() {
-        start(&mut commands, picked, devices);
+        start(&mut commands, picked, devices, *order);
     }
 }
 
@@ -320,6 +393,93 @@ mod tests {
                 .map(|member| (member.profile.as_str(), member.device))
                 .collect()
         })
+    }
+
+    /// What the Turns button says, if it's there.
+    fn turns_text(app: &mut App) -> Option<String> {
+        let mut buttons = app.world_mut().query::<(&PartyAction, &Children)>();
+        let (_, children) = buttons
+            .iter(app.world())
+            .find(|(action, _)| **action == PartyAction::Turns)?;
+        children
+            .iter()
+            .find_map(|child| app.world().get::<Text>(child))
+            .map(|text| text.0.clone())
+    }
+
+    fn focused(app: &App) -> Option<Entity> {
+        app.world()
+            .get_resource::<bevy::input_focus::InputFocus>()?
+            .get()
+    }
+
+    const ONE_AT_A_TIME: Option<&str> = Some("Turns: One at a time");
+    const BUMPING: Option<&str> = Some("Turns: Bumping");
+
+    #[test]
+    fn the_turns_button_needs_two_players() {
+        let mut app = party_app(&["Ana", "Bo"]);
+        assert_eq!(turns_text(&mut app), None);
+        act(&mut app, PartyAction::Toggle(1));
+        assert_eq!(turns_text(&mut app).as_deref(), ONE_AT_A_TIME);
+    }
+
+    #[test]
+    fn the_default_follows_the_gamepads_until_someone_chooses() {
+        let mut app = party_app(&["Ana", "Bo"]);
+        act(&mut app, PartyAction::Toggle(1));
+        let focus = focused(&app);
+        assert!(focus.is_some());
+        let pads = [(); 2].map(|_| app.world_mut().spawn(Gamepad::default()).id());
+        app.update();
+        assert_eq!(turns_text(&mut app).as_deref(), BUMPING);
+        assert_eq!(focused(&app), focus, "the list wasn't rebuilt");
+        act(&mut app, PartyAction::Turns);
+        assert_eq!(turns_text(&mut app).as_deref(), ONE_AT_A_TIME);
+        act(&mut app, PartyAction::Turns);
+        app.world_mut().despawn(pads[0]);
+        app.update();
+        assert_eq!(turns_text(&mut app).as_deref(), BUMPING, "they chose it");
+        // The choice lasts until they leave the screen.
+        app.world_mut().trigger(ShowScreen(MenuScreen::Home));
+        app.update();
+        app.world_mut().trigger(ShowScreen(MenuScreen::Party));
+        app.update();
+        app.update();
+        act(&mut app, PartyAction::Toggle(1));
+        assert_eq!(turns_text(&mut app).as_deref(), ONE_AT_A_TIME);
+    }
+
+    #[test]
+    fn the_party_gets_the_order_shown() {
+        let mut app = party_app(&["Ana", "Bo"]);
+        act(&mut app, PartyAction::Toggle(1));
+        act(&mut app, PartyAction::Turns);
+        act(&mut app, PartyAction::TeeOff);
+        assert_eq!(app.world().resource::<Party>().order, TurnOrder::Bumping);
+    }
+
+    #[test]
+    fn the_order_survives_the_question_about_controllers() {
+        let mut app = party_app(&["Ana", "Bo"]);
+        act(&mut app, PartyAction::Toggle(1));
+        let pads = [(); 2].map(|_| app.world_mut().spawn(Gamepad::default()).id());
+        app.update();
+        act(&mut app, PartyAction::TeeOff);
+        app.world_mut().despawn(pads[0]);
+        press_key(&mut app, KeyCode::Space);
+        press_key(&mut app, KeyCode::Space);
+        assert_eq!(app.world().resource::<Party>().order, TurnOrder::Bumping);
+    }
+
+    #[test]
+    fn alone_its_never_bumping() {
+        let mut app = party_app(&["Ana", "Bo"]);
+        act(&mut app, PartyAction::Toggle(1));
+        act(&mut app, PartyAction::Turns);
+        act(&mut app, PartyAction::Toggle(1));
+        act(&mut app, PartyAction::TeeOff);
+        assert_eq!(app.world().resource::<Party>().order, TurnOrder::OneAtATime);
     }
 
     fn press_key(app: &mut App, code: KeyCode) {
