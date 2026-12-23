@@ -13,6 +13,7 @@ pub mod camera;
 pub mod hud;
 pub mod input;
 pub mod level;
+pub mod machines;
 pub mod menu;
 pub mod minigames;
 pub mod motion;
@@ -82,6 +83,7 @@ pub fn run() {
     .add_plugins(PhysicsPlugins::default().with_collision_hooks::<ball::BallContactHooks>())
     .add_plugins((
         LevelPlugin,
+        machines::MachinePlugin,
         save::SavePlugin,
         GamePlugin,
         ball::ball_assets_plugin,

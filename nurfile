@@ -136,3 +136,44 @@ def "nur levels" [] {
         ^nu $script | save -f $out
     }
 }
+
+
+# Putt 540 balls at the water wheel, headless: none may get stuck
+def "nur trials" [] {
+    run-cmd cargo test --lib every_shot -- --ignored --nocapture --test-threads=1
+}
+
+
+# Find Blender: $env.BLENDER, then the PATH, then the newest Windows install
+def find-blender [] {
+    if ($env.BLENDER? | is-not-empty) {
+        return $env.BLENDER
+    }
+    if (which blender | is-not-empty) {
+        return "blender"
+    }
+    # The Windows installer doesn't add Blender to the PATH.
+    let installs = (
+        glob "C:/Program Files/Blender Foundation/Blender */blender.exe"
+        | sort --natural
+    )
+    if ($installs | is-empty) {
+        error make { msg: "Blender wasn't found. Install it, or set BLENDER to its path." }
+    }
+    $installs | last
+}
+
+
+# Export every `.blend` in models/ to assets/models/*.glb (needs Blender)
+def "nur models" [] {
+    let blender = find-blender
+    for model in (glob models/*.blend) {
+        let name = $model | path parse | get stem
+        let out = [$env.PWD "assets" "models" $"($name).glb"] | path join
+        # `--factory-startup` ignores personal settings and add-ons, so everyone's export matches.
+        (
+            run-cmd $blender --background --factory-startup $model
+            --python-exit-code 1 --python tools/models/export.py -- $out
+        )
+    }
+}

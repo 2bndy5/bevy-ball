@@ -25,6 +25,19 @@ fn checker(a: [u8; 3], b: [u8; 3], cell: u32) -> RgbImage {
     })
 }
 
+/// Water: wavy light streaks running along X, the way it flows. It repeats without a seam.
+fn ripples(water: [u8; 3], streak: [u8; 3]) -> RgbImage {
+    let turn = std::f32::consts::TAU / SIZE as f32;
+    RgbImage::from_fn(SIZE, SIZE, |x, y| {
+        let wave = 2.0 * (x as f32 * turn).sin();
+        let row = (y as f32 + wave).rem_euclid(16.0);
+        // Each row's streaks start somewhere else.
+        let start = (y as f32 + wave).rem_euclid(SIZE as f32) as u32 / 16 * 27;
+        let lit = row < 2.0 && (x + start) % SIZE < 30;
+        Rgb(if lit { streak } else { water })
+    })
+}
+
 fn main() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/textures");
     std::fs::create_dir_all(&dir).expect("create assets/textures");
@@ -34,6 +47,7 @@ fn main() {
         ("goal", checker([70, 190, 110], [235, 245, 235], 8)),
         ("green", bordered([98, 168, 92], [84, 150, 80])),
         ("cup", bordered([34, 38, 34], [22, 24, 22])),
+        ("water", ripples([64, 140, 214], [196, 228, 250])),
         // Only seen in TrenchBroom: `trigger` faces are removed when a level loads.
         ("trigger", checker([200, 40, 200], [40, 10, 40], 16)),
     ];

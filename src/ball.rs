@@ -95,10 +95,18 @@ const WALL_MAX_NORMAL_Y: f32 = 0.3;
 #[derive(SystemParam)]
 pub struct BallContactHooks<'w, 's> {
     balls: Query<'w, 's, Option<&'static WallBounce>, With<Ball>>,
+    bodies: Query<'w, 's, &'static RigidBody>,
 }
 
 impl CollisionHooks for BallContactHooks<'_, '_> {
     fn modify_contacts(&self, contacts: &mut ContactPair, _commands: &mut Commands) -> bool {
+        // Only levels have seams and walls: contacts with moving things stay as they are.
+        let still = |body: Option<Entity>| {
+            body.is_none_or(|body| self.bodies.get(body).is_ok_and(RigidBody::is_static))
+        };
+        if !still(contacts.body1) && !still(contacts.body2) {
+            return true;
+        }
         let ball = self.balls.get(contacts.collider1);
         if let Ok(bounce) = ball.or_else(|_| self.balls.get(contacts.collider2)) {
             smooth_seams(&mut contacts.manifolds);
@@ -294,6 +302,11 @@ pub(crate) mod tests {
 
     /// A headless app with real physics, stepping 1/60 s per update.
     pub(crate) fn physics_app() -> App {
+        physics_app_with(|_| {})
+    }
+
+    /// [`physics_app`], with whatever plugins `extra` adds.
+    pub(crate) fn physics_app_with(extra: impl FnOnce(&mut App)) -> App {
         let mut app = App::new();
         app.add_plugins((
             MinimalPlugins,
@@ -310,6 +323,7 @@ pub(crate) mod tests {
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
             1.0 / 60.0,
         )));
+        extra(&mut app);
         // `App::run` calls each plugin's `finish` (Avian sets up resources there), but tests
         // drive the app with `update`, so call it ourselves.
         app.finish();

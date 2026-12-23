@@ -158,6 +158,10 @@ fn check_putt_hole(map: &QuakeMap, par: u32, context: &str) {
 fn check_level(map: &QuakeMap, entry: &LevelEntry, context: &str) {
     assert_eq!(count(map, "worldspawn"), 1, "{context}: worldspawn");
     assert_eq!(count(map, "ball_start"), 1, "{context}: ball_start");
+    assert!(
+        count(map, "water_wheel") == 0 || count(map, "river") > 0,
+        "{context}: a water_wheel needs a river to turn it"
+    );
     match &entry.rules {
         LevelRules::Tilt(rules) => check_tilt_level(map, rules, context),
         LevelRules::Putt { par } => check_putt_hole(map, *par, context),

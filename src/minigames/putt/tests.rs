@@ -8,6 +8,7 @@ use crate::{
     level::LevelRules,
     party::{Device, Member},
     state::AppState,
+    ui::{ButtonRole, DefaultFocus},
 };
 
 const TEE: Vec3 = Vec3::new(1.0, 0.0, 2.0);
@@ -101,11 +102,16 @@ fn start_with(app: &mut App, devices: [Device; 2]) {
     ready(app);
 }
 
+/// Practising the last hole.
 fn practice() -> App {
+    practise(1)
+}
+
+fn practise(index: usize) -> App {
     let mut app = app();
     app.world_mut().trigger(PlayLevel(CurrentLevel {
         mini_game: MiniGameKind::Putt,
-        index: 1,
+        index,
     }));
     app.update();
     ready(&mut app);
@@ -171,6 +177,7 @@ fn stop_at(app: &mut App, at: Vec3, resting: Resting) {
 const STILL: Resting = Resting {
     still_for: 1.0,
     rolling_for: 3.0,
+    held: false,
 };
 
 /// The current player sinks their ball in one stroke, and everyone admires it.
@@ -292,18 +299,24 @@ fn falling_returns_the_ball() {
     );
     assert_eq!(balls(&mut app), [(0, first, 0.0)]);
 
-    // A jammed ball goes back too, for free.
-    shoot(&mut app);
-    let jammed = Resting {
-        still_for: 0.0,
+    // A jammed ball goes back too, for free: still rolling, or stopped under a wheel.
+    let rolling = Resting {
         rolling_for: 31.0,
+        ..default()
     };
-    stop_at(&mut app, Vec3::ZERO, jammed);
-    assert_eq!(
-        (phase(&app), round(&app).strokes(0)),
-        (PuttPhase::Aiming, 4)
-    );
-    assert_eq!(balls(&mut app), [(0, first, 0.0)]);
+    let held = Resting {
+        held: true,
+        ..STILL
+    };
+    for (jammed, strokes) in [(rolling, 4), (held, 5)] {
+        shoot(&mut app);
+        stop_at(&mut app, Vec3::ZERO, jammed);
+        assert_eq!(
+            (phase(&app), round(&app).strokes(0)),
+            (PuttPhase::Aiming, strokes)
+        );
+        assert_eq!(balls(&mut app), [(0, first, 0.0)]);
+    }
 }
 
 /// The current player's ball touches a sensor with this marker, as physics would report it.
@@ -338,6 +351,62 @@ fn touching_a_fall_zone_returns_the_ball() {
         (PuttPhase::Aiming, 2)
     );
     assert_eq!(balls(&mut app), [(0, TEE + Vec3::Y * BALL_RADIUS, 0.0)]);
+}
+
+/// The scorecard's buttons, and whether each is where the focus starts.
+fn buttons(app: &mut App) -> Vec<(String, bool)> {
+    let mut query = app
+        .world_mut()
+        .query_filtered::<(&Children, Has<DefaultFocus>), With<ButtonRole>>();
+    let world = app.world();
+    query
+        .iter(world)
+        .filter_map(|(children, focus)| {
+            let text = children.iter().find_map(|child| world.get::<Text>(child))?;
+            Some((text.0.clone(), focus))
+        })
+        .collect()
+}
+
+#[test]
+fn practising_goes_on_to_the_next_hole() {
+    let mut app = practise(0);
+    ace(&mut app);
+    assert!(buttons(&mut app).contains(&("Next hole".into(), true)));
+    app.world_mut().trigger(NextHole);
+    app.update();
+    ready(&mut app);
+    assert_eq!(app.world().resource::<CurrentLevel>().index, 1);
+    assert_eq!(phase(&app), PuttPhase::Aiming);
+    assert_eq!((round(&app).holes(), round(&app).par(0)), (1, 3));
+    assert_eq!(round(&app).total(0), 0);
+    assert!(!app.world().contains_resource::<PuttCourse>());
+}
+
+#[test]
+fn the_last_practice_hole_has_no_next() {
+    let mut app = practice();
+    ace(&mut app);
+    let shown = buttons(&mut app);
+    assert!(shown.contains(&("Retry".into(), true)), "{shown:?}");
+    assert!(!shown.iter().any(|(text, _)| text == "Next hole"));
+    app.world_mut().trigger(NextHole);
+    app.update();
+    assert_eq!(phase(&app), PuttPhase::Scorecard);
+    assert_eq!(app.world().resource::<CurrentLevel>().index, 1);
+}
+
+#[test]
+fn next_is_focused_only_after_sinking() {
+    let mut app = practise(0);
+    for _ in 0..MAX_STROKES {
+        shoot(&mut app);
+        stop_at(&mut app, TEE, STILL);
+    }
+    assert_eq!(phase(&app), PuttPhase::Scorecard);
+    let shown = buttons(&mut app);
+    assert!(shown.contains(&("Next hole".into(), false)), "{shown:?}");
+    assert!(shown.contains(&("Retry".into(), true)), "{shown:?}");
 }
 
 #[test]

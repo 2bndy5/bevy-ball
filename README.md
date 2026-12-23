@@ -6,7 +6,7 @@ hosting several mini-games in one app.
 - **Original**: tilt the level to roll your ball, collect coins to open the goal, and reach it
   before time runs out.
 - **Putt**: aim, putt, and sink the ball in as few strokes as you can. One to four players take
-  turns on a three-hole course.
+  turns on a four-hole course, the last with a water wheel driven by its river.
 - More mini-games are planned.
 
 Levels are made in [TrenchBroom] with bevy-ball's own entity types, and loaded with
@@ -36,7 +36,7 @@ quitting a run (Esc) records nothing.
 **Play the course** asks who's playing (up to four profiles) and, if gamepads are connected, who
 uses which: press a button on yours. Players without their own share one, and the game says when
 to pass it on. Everyone finishes the hole in turn, and the scorecard follows; whoever took the
-fewest strokes over the course wins. You can also practise any single hole alone.
+fewest strokes over the course wins. You can also practise the holes alone, one after another.
 
 - Each hole has a **par**. Stars: one for sinking it, one for par, one for beating par.
 - Leaving the course costs an extra stroke, and the ball goes back to where it was hit from.
@@ -128,6 +128,8 @@ Tasks (see `nurfile`):
 | `nur trenchbroom`          | Install bevy-ball's game config into TrenchBroom.        |
 | `nur levels`               | Regenerate the `.map` files made by `tools/levels/` scripts. |
 | `nur textures`             | Regenerate the level textures.                          |
+| `nur trials`               | Putt 540 balls at the water wheel: none may get stuck.  |
+| `nur models`               | Export `models/*.blend` to `assets/models/` (needs [Blender]). |
 
 On Linux, Bevy needs `libasound2-dev libudev-dev libwayland-dev` (or your distro's equivalents).
 
@@ -164,13 +166,16 @@ in that folder's `set.ron`. Run `nur trenchbroom` once to install bevy-ball's ga
 open a level in TrenchBroom (pick the **bevy-ball** game and point its game path at `assets/`).
 
 - **Scale:** 64 map units = 1 metre. The ball's radius is 0.25 m (16 units).
-- **Textures:** `floor`, `wall`, `goal`, `green` and `cup` (putt), and `trigger` (invisible in game).
+- **Textures:** `floor`, `wall`, `goal`, `green` and `cup` (putt), `water`, and `trigger` (invisible in game).
 - **Entities** (all with properties shown in TrenchBroom):
   - `worldspawn`: the level's geometry.
   - `ball_start`: where the ball starts; its angle is the direction the camera first faces.
   - `coin`: worth `value` coins (default 1).
   - `goal`: a brush entity; rolling into it wins once enough coins are collected.
   - `hole`: a brush entity filling a putt hole's cup; a ball inside it is sunk.
+  - `river`: a box-shaped brush entity (texture it `water`) that floats balls along, `speed` metres
+    per second the way its `angle` points, and turns water wheels.
+  - `water_wheel`: placed by the middle of its axle, over a river flowing the same way.
   - `fall_zone`: a brush entity (texture it `trigger`); touching it means falling off. Falling
     well below the level also counts, so a forgotten fall zone can't trap the player.
 
@@ -185,6 +190,13 @@ either the script (then `nur levels`) or the `.map` in TrenchBroom, but not both
 checks every level in a set: one `ball_start`, a goal, enough coins, well-formed brushes, and
 star goals in `set.ron` that can be met (`coins_required` < `stars.coins` ≤ the coins in the
 level, and 0 < `stars.time` < `stars.time_hard` < `time_limit`).
+
+### Machines
+
+Machines such as the water wheel are modelled in [Blender]: `models/*.blend` is the original, and
+`nur models` exports it to `assets/models/*.glb`. Commit both; building the game doesn't need
+Blender. In a model, objects named `col_*` are the physics shapes: solid, convex and never drawn.
+Everything else is only for show.
 
 ## License
 
@@ -202,6 +214,7 @@ any additional terms or conditions.
 [Bevy]: https://bevy.org
 [Avian]: https://github.com/avianphysics/avian
 [TrenchBroom]: https://trenchbroom.github.io
+[Blender]: https://www.blender.org
 [bevy_trenchbroom]: https://github.com/Noxmore/bevy_trenchbroom
 [nushell]: https://www.nushell.sh
 [mise]: https://mise.jdx.dev
