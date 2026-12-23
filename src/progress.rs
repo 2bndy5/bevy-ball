@@ -306,7 +306,7 @@ impl SaveData {
     }
 
     /// Makes a profile with the next free default name ("Player 1", "Player 2", ...) and makes
-    /// it the active one. For phones, where there's no keyboard to type a name.
+    /// it the active one. For gamepads, which can't type a name.
     pub fn quick_add_profile(&mut self) -> String {
         let name = (1..)
             .map(|n| format!("Player {n}"))

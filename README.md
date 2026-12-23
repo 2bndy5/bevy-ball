@@ -21,7 +21,8 @@ This is a learning project: the code is commented to explain *why* things are do
 Play in the browser at <https://2bndy5.github.io/bevy-ball/>, or build it yourself (see
 Development).
 
-The game opens on a menu. Pick or create a **profile** first (type a name, or use Quick add);
+The game opens on a menu. Pick or create a **profile** first (type a name, or use Quick add;
+on a phone, tapping the name box brings up the browser's own text box);
 each profile keeps its own stars and best times. **Home** has a card per mini-game. A card opens
 that mini-game's page: its levels (all are open) with your stars and bests, and **Stats**, with
 each profile's stars and bests and every level's top ten. Your name in the corner opens the

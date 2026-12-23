@@ -9,7 +9,7 @@
 use bevy::{
     input_focus::{InputFocus, tab_navigation::TabIndex},
     prelude::*,
-    text::EditableText,
+    text::{EditableText, TextEdit},
     ui::auto_directional_navigation::AutoDirectionalNavigation,
     ui_widgets::TextInput,
 };
@@ -73,6 +73,14 @@ struct ProfileList;
 #[derive(Component)]
 pub struct NameBox;
 
+/// Asks for a line of text in a pop-up: given a question and the text so far, returns the new
+/// text, or `None` if the player cancelled. Only there in the browser.
+///
+/// A phone only shows its keyboard for a text box of the web page, and [`NameBox`] isn't one:
+/// Bevy draws it. The browser's own pop-up does bring the keyboard up.
+#[derive(Resource, Clone, Copy)]
+pub struct TextPrompt(pub fn(&str, &str) -> Option<String>);
+
 /// The line that says why a name was refused.
 #[derive(Component)]
 pub struct ProfileError;
@@ -80,9 +88,17 @@ pub struct ProfileError;
 const ERROR: Color = Color::srgb(1.0, 0.55, 0.45);
 
 pub(super) fn build(app: &mut App) {
+    #[cfg(target_family = "wasm")]
+    app.insert_resource(TextPrompt(|question, so_far| {
+        // The game stands still until the player answers.
+        web_sys::window()?
+            .prompt_with_message_and_default(question, so_far)
+            .ok()?
+    }));
     app.init_resource::<PendingDelete>()
         .init_resource::<FocusAfterRebuild>()
         .add_observer(on_action)
+        .add_observer(ask_for_name)
         .add_systems(OnEnter(MenuScreen::Profiles), spawn)
         .add_systems(
             OnExit(MenuScreen::Profiles),
@@ -300,6 +316,31 @@ fn rebuild_list(
             });
         }
     });
+}
+
+/// A tap on the name box asks for the name in a pop-up, where there is one, and adds it. With a
+/// mouse there's a keyboard too, so a click just focuses the box.
+fn ask_for_name(
+    click: On<PointerClick>,
+    prompt: Option<Res<TextPrompt>>,
+    mut name_boxes: Query<&mut EditableText, With<NameBox>>,
+    mut commands: Commands,
+) {
+    let (Some(prompt), Ok(mut name_box)) = (prompt, name_boxes.get_mut(click.entity)) else {
+        return;
+    };
+    if !click.pointer.id.is_touch() {
+        return;
+    }
+    let so_far = name_box.value().to_string();
+    if let Some(name) = (prompt.0)("Profile name", &so_far) {
+        // It goes in the box first, so a name that's refused is there to correct.
+        // (Not with a new `EditableText`: that would lose the font, and draw nothing.)
+        name_box.editor_mut().set_text(&name);
+        // Shows the start of a name too long for the box.
+        name_box.queue_edit(TextEdit::TextStart(false));
+        commands.trigger(ProfileAction::Add);
+    }
 }
 
 /// Enter in the name box adds the profile (the box itself ignores Enter).

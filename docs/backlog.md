@@ -48,6 +48,8 @@ Format: `- [ ] **area**: problem — where — (found in)`.
 - [ ] **input**: a PS5 pad over Bluetooth (DirectInput, no Steam) has wrong button mappings via
   gilrs' SDL mapping; XInput (Steam) is fine. Check for a newer gilrs/SDL mapping or document
   Steam Input as the workaround — (M4 owner test)
+- [ ] **ui**: an on-screen keyboard of our own, so gamepads can type a profile name (for now
+  they have Quick add, and phones the browser's pop-up) — `src/menu/profiles.rs` — (owner)
 - [ ] **ui**: a settings menu to choose the font — `src/font.rs` — (owner)
 
 ## Done

@@ -5,9 +5,11 @@ use bevy::{
         ButtonState,
         keyboard::{Key, KeyboardInput},
         mouse::MouseButtonInput,
+        touch::{TouchInput, TouchPhase},
     },
     input_focus::InputFocus,
     prelude::*,
+    text::EditableText,
     ui_widgets::ScrollArea,
     window::{PrimaryWindow, WindowResized},
 };
@@ -16,6 +18,7 @@ use super::{
     ShowScreen,
     frame::{FrameFooter, FrameHeader},
     game_page::LevelButton,
+    profiles::{NameBox, TextPrompt},
     tests::{menu_app, open_page, settle},
 };
 use crate::{
@@ -556,4 +559,143 @@ fn profiles_opens_with_the_active_one_in_view() {
         .expect("the last profile's row");
     let row = rect(node, place);
     assert!(row.max.y <= list.max.y + 1.0, "{row:?} outside {list:?}");
+}
+
+/// Touches the middle of the name box and lets go, sent the way the windowing system does.
+fn tap_name_box(app: &mut App) {
+    let position = app
+        .world_mut()
+        .query_filtered::<&UiGlobalTransform, With<NameBox>>()
+        .single(app.world())
+        .expect("a name box")
+        .translation;
+    let window = window(app);
+    for phase in [TouchPhase::Started, TouchPhase::Ended] {
+        let touch = TouchInput {
+            phase,
+            position,
+            window,
+            force: None,
+            id: 1,
+        };
+        app.world_mut().write_message(touch);
+        app.world_mut()
+            .write_message(bevy::window::WindowEvent::from(touch));
+        app.update();
+    }
+    for _ in 0..3 {
+        app.update();
+    }
+}
+
+fn typed(app: &mut App) -> String {
+    app.world_mut()
+        .query_filtered::<&EditableText, With<NameBox>>()
+        .single(app.world())
+        .expect("a name box")
+        .value()
+        .to_string()
+}
+
+/// The profiles screen at phone size, where the pop-up gives this answer.
+fn prompting(answer: fn(&str, &str) -> Option<String>) -> App {
+    let mut app = laid_out((390, 844), &["Ana"]);
+    app.insert_resource(TextPrompt(answer));
+    app.world_mut().trigger(ShowScreen(MenuScreen::Profiles));
+    settle(&mut app);
+    app.update();
+    app
+}
+
+#[test]
+fn a_name_typed_in_the_prompt_is_added() {
+    use crate::save::Save;
+    let mut app = prompting(|_, _| Some("Zoë".into()));
+    tap_name_box(&mut app);
+    let save = &app.world().resource::<Save>().0;
+    assert_eq!(save.profiles, ["Ana", "Zoë"]);
+    assert_eq!(save.active_profile.as_deref(), Some("Zoë"));
+    assert_eq!(super::tests::screen(&app), MenuScreen::Home);
+}
+
+#[test]
+fn a_refused_name_stays_to_be_corrected() {
+    use super::profiles::ProfileError;
+    use crate::save::Save;
+    // Longer than a name may be; the second time, it's there to shorten.
+    let mut app = prompting(|_, so_far| {
+        Some(if so_far.is_empty() {
+            "Maximiliana the Great".into()
+        } else {
+            so_far.chars().take(11).collect()
+        })
+    });
+    tap_name_box(&mut app);
+    assert_eq!(app.world().resource::<Save>().0.profiles, ["Ana"]);
+    assert_eq!(typed(&mut app), "Maximiliana the Great");
+    let drawn = app
+        .world_mut()
+        .query_filtered::<&bevy::text::TextLayoutInfo, With<NameBox>>()
+        .single(app.world())
+        .expect("a name box");
+    assert!(!drawn.glyphs.is_empty(), "the name isn't drawn");
+    let offset = app
+        .world_mut()
+        .query_filtered::<&EditableText, With<NameBox>>()
+        .single(app.world())
+        .expect("a name box")
+        .viewport
+        .offset;
+    assert_eq!(offset, Vec2::ZERO, "it shows the start of the name");
+    let mut errors = app
+        .world_mut()
+        .query_filtered::<&Text, With<ProfileError>>();
+    let error = &errors.single(app.world()).expect("the error line").0;
+    assert!(error.contains("at most"), "{error:?}");
+    assert_fits(&mut app, (390, 844), "A refused name");
+    tap_name_box(&mut app);
+    let save = &app.world().resource::<Save>().0;
+    assert_eq!(save.profiles, ["Ana", "Maximiliana"]);
+}
+
+#[test]
+fn cancelling_the_prompt_changes_nothing() {
+    use super::profiles::ProfileError;
+    use crate::save::Save;
+    let mut app = prompting(|question, _| {
+        assert!(question.contains("name"), "{question}");
+        None
+    });
+    tap_name_box(&mut app);
+    assert_eq!(app.world().resource::<Save>().0.profiles, ["Ana"]);
+    assert_eq!(super::tests::screen(&app), MenuScreen::Profiles);
+    let mut errors = app
+        .world_mut()
+        .query_filtered::<&Text, With<ProfileError>>();
+    assert_eq!(errors.single(app.world()).expect("the error line").0, "");
+}
+
+#[test]
+fn a_mouse_click_types_in_the_box_itself() {
+    use crate::save::Save;
+    let mut app = prompting(|_, _| Some("Zoë".into()));
+    let (entity, place) = app
+        .world_mut()
+        .query_filtered::<(Entity, &UiGlobalTransform), With<NameBox>>()
+        .single(app.world())
+        .expect("a name box");
+    let position = place.translation;
+    let moved = CursorMoved {
+        window: window(&mut app),
+        position,
+        delta: None,
+    };
+    app.world_mut()
+        .write_message(bevy::window::WindowEvent::from(moved));
+    app.update();
+    app.update();
+    click(&mut app, ButtonState::Pressed);
+    click(&mut app, ButtonState::Released);
+    assert_eq!(app.world().resource::<InputFocus>().get(), Some(entity));
+    assert_eq!(app.world().resource::<Save>().0.profiles, ["Ana"]);
 }

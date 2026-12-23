@@ -20,7 +20,7 @@ serde = { version = "1", features = ["derive"] }
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 directories = "6"
 
-# Browser: `localStorage` for the save, and phone motion sensors.
+# Browser: `localStorage` for the save, phone motion sensors, and the pop-up for names.
 [target.'cfg(target_family = "wasm")'.dependencies]
 # Phone tilt in the browser (`src/input/sensors_web.rs`): sensor events, fullscreen,
 # landscape lock, touch detection.
