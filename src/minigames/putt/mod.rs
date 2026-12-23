@@ -72,7 +72,7 @@ pub struct PuttCourse;
 #[derive(Event, Debug, Clone, Copy)]
 pub struct StartCourse;
 
-/// From the scorecard: on to the next hole.
+/// From the scorecard: on to the next hole, also when practising.
 #[derive(Event, Debug, Clone, Copy)]
 pub struct NextHole;
 
@@ -161,6 +161,13 @@ impl Levels<'_> {
 
     fn entry(&self) -> Option<&LevelEntry> {
         self.holes().get(self.current.as_ref()?.index)
+    }
+
+    /// Whether the set has a hole after this one.
+    fn has_next(&self) -> bool {
+        self.current
+            .as_ref()
+            .is_some_and(|current| current.index + 1 < self.holes().len())
     }
 }
 
@@ -615,12 +622,25 @@ fn next_hole(
     _: On<NextHole>,
     phase: Option<Res<State<PuttPhase>>>,
     round: Option<ResMut<PuttRound>>,
+    course: Option<Res<PuttCourse>>,
     mut swap: Swap,
 ) {
-    if at_scorecard(&phase) && round.is_some_and(|mut round| round.0.next_hole()) {
-        let next = swap.current.index + 1;
-        swap.to(next);
+    let Some(mut round) = round.filter(|_| at_scorecard(&phase)) else {
+        return;
+    };
+    let next = swap.current.index + 1;
+    if course.is_some() {
+        if !round.0.next_hole() {
+            return;
+        }
+    } else {
+        // Practising: each hole is a round of its own.
+        let par = swap.sets.0.get(&MiniGameKind::Putt);
+        let par = par.and_then(|set| swap.set_assets.get(set)?.levels.get(next)?.par());
+        let Some(par) = par else { return };
+        round.0 = Round::new(1, vec![par]);
     }
+    swap.to(next);
 }
 
 fn play_again(

@@ -316,10 +316,12 @@ fn spawn_scorecard(
     round: Res<PuttRound>,
     party: Res<Party>,
     course: Option<Res<PuttCourse>>,
+    levels: Levels,
     mut commands: Commands,
 ) {
     let round = &round.0;
     let over = round.on_last_hole();
+    let sunk = round.score(0, 0).is_some_and(|score| score.sunk);
     let mut root = commands.spawn(panel("Scorecard", PuttPhase::Scorecard));
     root.with_children(|root| {
         if course.is_none() {
@@ -378,7 +380,19 @@ fn spawn_scorecard(
                     DefaultFocus,
                 ));
             } else {
-                row.spawn((button("Retry", PlayAgain), ButtonRole::Redo, DefaultFocus));
+                // Practice: on to the next hole, or another go at this one. Focus starts on
+                // whichever they more likely want.
+                let has_next = levels.has_next();
+                if has_next {
+                    let mut next = row.spawn((button("Next hole", NextHole), ButtonRole::Go));
+                    if sunk {
+                        next.insert(DefaultFocus);
+                    }
+                }
+                let mut retry = row.spawn((button("Retry", PlayAgain), ButtonRole::Redo));
+                if !(has_next && sunk) {
+                    retry.insert(DefaultFocus);
+                }
             }
             row.spawn((button("Menu", BackToMenu), ButtonRole::Menu));
         });
