@@ -6,6 +6,7 @@
 use crate::state::MiniGame;
 
 pub mod original;
+pub mod putt;
 
 /// One of the mini-games.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
