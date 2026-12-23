@@ -6,22 +6,28 @@
 //! are the physics shapes, simple and never drawn; everything else is only for show, so a
 //! prettier model can't change how a machine plays.
 //!
+//! - [`fade`]: makes a machine, or a tunnel's lid, see-through while it hides the ball.
 //! - [`river`]: water that floats balls, carries them along and pushes paddles.
 //! - [`water_wheel`]: a wheel the river turns, which lifts balls.
+//! - [`windmill`]: a tower with a gateway, and sails that sweep past it.
 use avian3d::prelude::{AngularVelocity, Collider, Collisions};
 use bevy::{
+    ecs::system::SystemParam,
     gltf::{Gltf, GltfMesh, GltfNode},
     prelude::*,
+    world_serialization::WorldAssetRoot,
 };
 
 use crate::{ball::BALL_RADIUS, minigames::putt::physics::Resting};
 use river::{Rivers, submerged, water_at};
 use water_wheel::Rotor;
 
+pub mod fade;
 pub mod river;
 #[cfg(test)]
 mod trials;
 pub mod water_wheel;
+pub mod windmill;
 
 /// Objects in a model whose names start with this are physics shapes.
 const COLLISION_PREFIX: &str = "col_";
@@ -31,18 +37,66 @@ const COLLISION_PREFIX: &str = "col_";
 const STOPPED: f32 = 0.1;
 
 const WATER_WHEEL: &str = "models/water_wheel.glb";
+const WINDMILL_TOWER: &str = "models/windmill_tower.glb";
+const WINDMILL_SAILS: &str = "models/windmill_sails.glb";
 
 /// Every machine's model. The menu doesn't open before they've loaded (see
 /// `start_when_level_sets_load`), so a level never starts without its machines.
 #[derive(Resource, Debug, Clone)]
 pub struct MachineModels {
     pub water_wheel: Handle<Gltf>,
+    pub windmill_tower: Handle<Gltf>,
+    pub windmill_sails: Handle<Gltf>,
 }
 
 impl MachineModels {
+    /// Starts loading every model.
+    pub fn load(assets: &AssetServer) -> Self {
+        Self {
+            water_wheel: assets.load(WATER_WHEEL),
+            windmill_tower: assets.load(WINDMILL_TOWER),
+            windmill_sails: assets.load(WINDMILL_SAILS),
+        }
+    }
+
     /// Each model's file and handle.
     pub fn all(&self) -> impl Iterator<Item = (&'static str, &Handle<Gltf>)> {
-        [(WATER_WHEEL, &self.water_wheel)].into_iter()
+        [
+            (WATER_WHEEL, &self.water_wheel),
+            (WINDMILL_TOWER, &self.windmill_tower),
+            (WINDMILL_SAILS, &self.windmill_sails),
+        ]
+        .into_iter()
+    }
+}
+
+/// A see-through copy of `material`, for a level or a model to use instead: other things may
+/// share the original. `alpha` is from 0, invisible, to 1, solid.
+///
+/// By default a material's alpha is ignored. With [`AlphaMode::Blend`] what's behind shows
+/// through; such things are drawn after all the solid ones, farthest first.
+pub fn see_through(material: &StandardMaterial, alpha: f32) -> StandardMaterial {
+    let mut copy = material.clone();
+    copy.alpha_mode = AlphaMode::Blend;
+    copy.base_color.set_alpha(alpha);
+    copy
+}
+
+/// Everything needed to look inside a loaded model.
+#[derive(SystemParam)]
+pub struct ModelParts<'w> {
+    gltfs: Res<'w, Assets<Gltf>>,
+    nodes: Res<'w, Assets<GltfNode>>,
+    gltf_meshes: Res<'w, Assets<GltfMesh>>,
+    meshes: Res<'w, Assets<Mesh>>,
+}
+
+impl ModelParts<'_> {
+    /// A model's physics shape, and the scene to show. `None` until it has loaded.
+    pub fn get(&self, model: &Handle<Gltf>) -> Option<(Collider, Option<WorldAssetRoot>)> {
+        let model = self.gltfs.get(model)?;
+        let shape = collision_shape(model, &self.nodes, &self.gltf_meshes, &self.meshes)?;
+        Some((shape, model.default_scene.clone().map(WorldAssetRoot)))
     }
 }
 
@@ -52,10 +106,12 @@ pub struct MachinePlugin;
 
 impl Plugin for MachinePlugin {
     fn build(&self, app: &mut App) {
-        let water_wheel = app.world().resource::<AssetServer>().load(WATER_WHEEL);
-        app.insert_resource(MachineModels { water_wheel });
+        let models = MachineModels::load(app.world().resource::<AssetServer>());
+        app.insert_resource(models);
+        fade::build(app);
         river::build(app);
         water_wheel::build(app);
+        windmill::build(app);
         app.add_systems(FixedUpdate, hold_balls);
     }
 }
@@ -125,11 +181,12 @@ pub(crate) mod tests {
                 MachinePlugin,
             ));
         });
-        let model = app.world().resource::<MachineModels>().water_wheel.clone();
+        let models = app.world().resource::<MachineModels>().clone();
         update_until(&mut app, |app| {
-            app.world()
-                .resource::<AssetServer>()
-                .is_loaded_with_dependencies(&model)
+            let assets = app.world().resource::<AssetServer>();
+            models
+                .all()
+                .all(|(_, model)| assets.is_loaded_with_dependencies(model))
         });
         app
     }
@@ -141,6 +198,44 @@ pub(crate) mod tests {
             assert!(started.elapsed().as_secs() < 20, "took too long");
             app.update();
             std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    }
+
+    #[test]
+    fn windmill_models_have_their_shapes() {
+        let app = machine_app();
+        let world = app.world();
+        let models = world.resource::<MachineModels>();
+        let gltfs = world.resource::<Assets<Gltf>>();
+        let nodes = world.resource::<Assets<GltfNode>>();
+        let shape = |model: &Handle<Gltf>| {
+            let model = gltfs.get(model).unwrap();
+            collision_shape(model, nodes, world.resource(), world.resource()).expect("a shape")
+        };
+        let sails = gltfs.get(&models.windmill_sails).unwrap();
+        let hulls = sails
+            .nodes
+            .iter()
+            .filter(|node| nodes.get(*node).unwrap().name.starts_with(COLLISION_PREFIX));
+        assert_eq!(hulls.count(), 4);
+        let aabb = shape(&models.windmill_sails).aabb(Vec3::ZERO, Quat::IDENTITY, 0.0);
+        let size = aabb.max - aabb.min;
+        assert!((size.x - 3.8).abs() < 0.1, "{size}");
+        assert!((size.y - 3.8).abs() < 0.1, "{size}");
+
+        // A ball on the ground, 2 m below the axle, all the way through the gateway.
+        let tower = shape(&models.windmill_tower);
+        let hits = |x: f32, z: f32| {
+            let at = Vec3::new(x, BALL_RADIUS + 0.01 - 2.0, z);
+            tower.contains_point(Vec3::ZERO, Quat::IDENTITY, at)
+                || tower.distance_to_point(Vec3::ZERO, Quat::IDENTITY, at, true) < BALL_RADIUS
+        };
+        for step in 0..=20 {
+            let z = 0.3 - step as f32 * 0.14;
+            assert!(!hits(0.0, z), "blocked at z {z}");
+        }
+        for x in [-0.9, 0.9] {
+            assert!(hits(x, -1.0), "no wall at x {x}");
         }
     }
 

@@ -16,8 +16,8 @@ co-op puzzle mini-game will be simultaneous.
 
 ## Goals
 
-- A six-hole course *(proposal)*: two gentle holes, the windmill, the tunnels, the water wheel,
-  and one that combines ideas.
+- A seven-hole course *(proposal)*: three plain holes, the water wheel, the windmill, the tunnels,
+  and one that combines them.
 - 1 to 4 players *(proposal)*, picked from the profiles.
 - Everyone uses their own controller when there are enough; passing one around is the fallback
   **(owner)**, for any mini-game where taking turns makes sense.
@@ -40,7 +40,7 @@ Each part is playable, and gets its own plan and pull request.
 
 1. **Putting:** shots, the cup, par, scorecard, turns, saves, and three plain holes.
 2. **Machines:** the Blender pipeline, windmill, tunnels, river and wheel, and their holes. Built in
-   steps: first the river, the wheel and their hole (2a), then the rest.
+   steps: first the river, the wheel and their hole (2a), then the rest (2b).
 3. **Bumping:** one stroke each with every ball on the course; the farthest from the cup goes next.
    This is the end goal **(owner)**, so parts 1 and 2 must not assume there's only one ball.
 
@@ -110,6 +110,23 @@ open lane went downstream. The real one must keep these:
   lifted. A rare shot from elsewhere still gets pinned, about 1 in 1000: a ball that stops in the
   water or against the wheel is returned with no extra stroke.)
 - Its shots stay as an automated check, so a new look can't quietly break the lift.
+
+### What building the windmill and tunnels showed
+
+- **Sails:** the motor's push is limited, so a ball can hold them up. They touch only balls, and
+  sit nearly flush with the tower, so none gets behind them. How many putts get past depends on how
+  *wide* the sails are, hardly on their weight, push or speed: at 0.6 m, 108 of 180.
+- A ball stopped against stopped sails (about 1 shot in 100) is returned with no extra stroke. A
+  ball the sails knock away while its player is aiming just rolls again, also for free. Small nudges
+  (less than a ball's width) don't drop the aim: in front of the gateway every sail gives one.
+- **Tunnels:** balls stop on flat floors, and flat corners catch them however steep the straights
+  are. Straights fall at least 1 in 6 and corners more, checked by `tools/tunnels.nu`. All 180
+  shots came out of the right end.
+- Tunnels can't cross, so the easiest mouth's bad exit is a walled pocket beside the others'.
+- Machines fade while they hide the ball. Tunnels look solid (the owner doesn't need to see inside),
+  but their lids fade for a ball that's out in the open behind them.
+- Trials also putt from all over each hole, in every direction. At most 1 in 100 may leave the
+  course: a full-power putt over the cup can clip its far edge and jump.
 
 ## How machines are made
 

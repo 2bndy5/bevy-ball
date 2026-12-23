@@ -12,7 +12,7 @@ use crate::{
     progress::{PuttHole, level_key},
     save::Save,
     state::MenuScreen,
-    ui::{ButtonRole, DefaultFocus, button, button_with, label, stars_text},
+    ui::{ButtonRole, DefaultFocus, button, button_with, label, scroll_column, stars_text},
 };
 
 /// Tags a level button with the level it plays (so tests can find it).
@@ -119,8 +119,8 @@ fn goals_text(rules: &TiltRules, earned: [bool; 3]) -> String {
     )
 }
 
-/// A level button. Its text is smaller than other buttons', so that all the levels fit on a
-/// short screen with the buttons below them.
+/// A level button. Its text is smaller than other buttons', so that more levels fit on a short
+/// screen.
 fn tile(text: String, event: impl Event<Trigger<'static>: Default> + Copy) -> impl Bundle {
     button_with(label(text, 20.0), event)
 }
@@ -147,6 +147,8 @@ fn spawn(
         .spawn(screen_root(MenuScreen::LevelSelect))
         .with_child(label("bevy-ball", 64.0))
         .id();
+    // The levels scroll when they don't fit, so the buttons below them stay on screen.
+    let list = commands.spawn((scroll_column(px(16)), ChildOf(root))).id();
     let mut first = true;
     for kind in MiniGameKind::ALL {
         let Some(set) = sets
@@ -156,10 +158,10 @@ fn spawn(
         else {
             continue;
         };
-        commands.entity(root).with_children(|root| {
-            root.spawn(label(kind.name(), 32.0));
+        commands.entity(list).with_children(|list| {
+            list.spawn(label(kind.name(), 32.0));
             // A wrapping row: as many buttons per line as fit.
-            root.spawn(Node {
+            list.spawn(Node {
                 flex_wrap: FlexWrap::Wrap,
                 justify_content: JustifyContent::Center,
                 column_gap: px(12),
@@ -283,6 +285,48 @@ mod tests {
             *app.world().resource::<State<MenuScreen>>().get(),
             MenuScreen::Party
         );
+    }
+
+    #[test]
+    fn the_level_select_scrolls() {
+        use bevy::ui_widgets::ScrollArea;
+        let mut app = super::super::tests::app_with_putt(&["Sam"]);
+        let areas: Vec<Entity> = app
+            .world_mut()
+            .query_filtered::<Entity, With<ScrollArea>>()
+            .iter(app.world())
+            .collect();
+        assert_eq!(areas.len(), 1);
+        let entities: Vec<Entity> = app
+            .world_mut()
+            .query::<Entity>()
+            .iter(app.world())
+            .collect();
+        let inside = |entity: Entity| {
+            let mut at = entity;
+            while let Some(parent) = app.world().get::<ChildOf>(at) {
+                at = parent.parent();
+                if at == areas[0] {
+                    return true;
+                }
+            }
+            false
+        };
+        let (mut levels, mut fixed) = (0, 0);
+        for entity in entities {
+            if app.world().get::<LevelButton>(entity).is_some() {
+                assert!(inside(entity));
+                levels += 1;
+            }
+            if let Some(text) = app.world().get::<Text>(entity)
+                && ["bevy-ball", "Stats", "Change profile"].contains(&text.0.as_str())
+            {
+                assert!(!inside(entity), "{} scrolls away", text.0);
+                fixed += 1;
+            }
+        }
+        assert!(levels > 2);
+        assert_eq!(fixed, 3);
     }
 
     #[test]

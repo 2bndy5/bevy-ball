@@ -4,6 +4,7 @@ use std::f32::consts::TAU;
 use avian3d::prelude::*;
 use bevy::prelude::*;
 
+use super::see_through;
 use crate::{
     ball::{BALL_RADIUS, Ball},
     level::River,
@@ -96,7 +97,7 @@ fn push_paddles(mut wheels: Query<(Forces, &Paddles)>, rivers: Rivers) {
 }
 
 /// Makes each river's surface see-through, on a copy of the map's material: other brushes may
-/// share the original. (See `dress_goals` for how blending works.)
+/// share the original.
 fn dress_rivers(
     mut commands: Commands,
     rivers: Query<&Children, With<River>>,
@@ -110,11 +111,10 @@ fn dress_rivers(
         let Ok(original) = meshes.get(*child) else {
             continue;
         };
-        let Some(mut water) = materials.get(&original.0).cloned() else {
+        let Some(original) = materials.get(&original.0) else {
             continue;
         };
-        water.alpha_mode = AlphaMode::Blend;
-        water.base_color.set_alpha(WATER_ALPHA);
+        let mut water = see_through(original, WATER_ALPHA);
         water.perceptual_roughness = 0.2;
         let water = materials.add(water);
         commands

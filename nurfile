@@ -138,7 +138,7 @@ def "nur levels" [] {
 }
 
 
-# Putt 540 balls at the water wheel, headless: none may get stuck
+# Putt hundreds of balls at the holes with machines, headless: none may get stuck
 def "nur trials" [] {
     run-cmd cargo test --lib every_shot -- --ignored --nocapture --test-threads=1
 }

@@ -6,7 +6,8 @@ hosting several mini-games in one app.
 - **Original**: tilt the level to roll your ball, collect coins to open the goal, and reach it
   before time runs out.
 - **Putt**: aim, putt, and sink the ball in as few strokes as you can. One to four players take
-  turns on a four-hole course, the last with a water wheel driven by its river.
+  turns on a seven-hole course, with a water wheel driven by its river, a windmill whose sails
+  push the ball, and tunnels.
 - More mini-games are planned.
 
 Levels are made in [TrenchBroom] with bevy-ball's own entity types, and loaded with
@@ -40,6 +41,8 @@ fewest strokes over the course wins. You can also practise the holes alone, one 
 
 - Each hole has a **par**. Stars: one for sinking it, one for par, one for beating par.
 - Leaving the course costs an extra stroke, and the ball goes back to where it was hit from.
+- Some holes have machines. If one jams your ball, or knocks it away while you aim, it costs
+  nothing.
 - A hole ends after ten strokes, sunk or not.
 - The course keeps a top ten of totals, shown in **Stats**.
 
@@ -128,7 +131,7 @@ Tasks (see `nurfile`):
 | `nur trenchbroom`          | Install bevy-ball's game config into TrenchBroom.        |
 | `nur levels`               | Regenerate the `.map` files made by `tools/levels/` scripts. |
 | `nur textures`             | Regenerate the level textures.                          |
-| `nur trials`               | Putt 540 balls at the water wheel: none may get stuck.  |
+| `nur trials`               | Putt hundreds of balls at machines: none may get stuck. |
 | `nur models`               | Export `models/*.blend` to `assets/models/` (needs [Blender]). |
 
 On Linux, Bevy needs `libasound2-dev libudev-dev libwayland-dev` (or your distro's equivalents).
@@ -176,6 +179,11 @@ open a level in TrenchBroom (pick the **bevy-ball** game and point its game path
   - `river`: a box-shaped brush entity (texture it `water`) that floats balls along, `speed` metres
     per second the way its `angle` points, and turns water wheels.
   - `water_wheel`: placed by the middle of its axle, over a river flowing the same way.
+  - `cover`: solid blocks above where balls roll, such as a tunnel's lid. It turns see-through while
+    it hides the ball, but not while the ball is under it.
+  - `windmill`: placed by its sails' axle, 128 units above the green. Balls go through its gateway
+    the way its angle points. `speed` is how fast the sails turn, in radians per second. Make the
+    gateway's floor fall towards the way out.
   - `fall_zone`: a brush entity (texture it `trigger`); touching it means falling off. Falling
     well below the level also counts, so a forgotten fall zone can't trap the player.
 
@@ -193,7 +201,7 @@ level, and 0 < `stars.time` < `stars.time_hard` < `time_limit`).
 
 ### Machines
 
-Machines such as the water wheel are modelled in [Blender]: `models/*.blend` is the original, and
+Machines such as the water wheel and the windmill are modelled in [Blender]: `models/*.blend` is the original, and
 `nur models` exports it to `assets/models/*.glb`. Commit both; building the game doesn't need
 Blender. In a model, objects named `col_*` are the physics shapes: solid, convex and never drawn.
 Everything else is only for show.

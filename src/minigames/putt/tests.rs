@@ -537,3 +537,169 @@ fn leaving_clears_the_round() {
     let holes = &app.world().resource::<Save>().0.putt.holes;
     assert!(holes["putt/a.map"].contains_key("Ana"), "Ana had finished");
 }
+
+/// Something pushes the current player's ball this far.
+fn push(app: &mut App, metres: f32) {
+    let member = current(app);
+    let mut query = app
+        .world_mut()
+        .query::<(&PuttBall, &mut Transform, &mut LinearVelocity)>();
+    for (ball, mut at, mut velocity) in query.iter_mut(app.world_mut()) {
+        if ball.member == member {
+            at.translation.x += metres;
+            velocity.0 = Vec3::X;
+        }
+    }
+    app.update();
+    app.update();
+}
+
+/// One putt played, and the next one being aimed from `LIE`.
+fn aiming_from_a_lie() -> App {
+    let mut app = practice();
+    shoot(&mut app);
+    stop_at(&mut app, LIE, STILL);
+    // Aimed with the keys, which stays put.
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::ArrowUp);
+    app.update();
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .reset_all();
+    app.update();
+    assert!(app.world().resource::<aim::Aim>().0.is_some());
+    app
+}
+
+const LIE: Vec3 = Vec3::new(3.0, 0.25, -4.0);
+
+#[test]
+fn a_pushed_ball_rolls_again() {
+    let mut app = aiming_from_a_lie();
+    push(&mut app, 1.0);
+    assert_eq!(phase(&app), PuttPhase::Rolling);
+    assert_eq!(app.world().resource::<aim::Aim>().0, None);
+    let there = Vec3::new(5.0, 0.25, -4.0);
+    stop_at(&mut app, there, STILL);
+    assert_eq!(
+        (phase(&app), round(&app).strokes(0)),
+        (PuttPhase::Aiming, 1)
+    );
+    assert_eq!(balls(&mut app), [(0, there, 0.0)]);
+}
+
+#[test]
+fn a_pushed_ball_can_still_sink() {
+    let mut app = aiming_from_a_lie();
+    push(&mut app, 1.0);
+    touch_sensor(&mut app, Hole);
+    for _ in 0..15 {
+        app.update();
+    }
+    assert_eq!(phase(&app), PuttPhase::Scorecard);
+    assert_eq!(round(&app).total(0), 1);
+}
+
+#[test]
+fn a_pushed_ball_off_the_course_is_free() {
+    let mut app = aiming_from_a_lie();
+    push(&mut app, 1.0);
+    app.world_mut().trigger(OffCourse { member: 0 });
+    app.update();
+    assert_eq!(
+        (phase(&app), round(&app).strokes(0)),
+        (PuttPhase::Aiming, 1)
+    );
+    assert_eq!(balls(&mut app), [(0, LIE, 0.0)]);
+    // The next putt counts as usual again.
+    shoot(&mut app);
+    app.world_mut().trigger(OffCourse { member: 0 });
+    app.update();
+    assert_eq!(round(&app).strokes(0), 3);
+}
+
+#[test]
+fn a_ball_pushed_into_a_jam_goes_back_to_the_last_putt() {
+    // Not to where it lay: whatever pushed it into the jam would do so again.
+    let mut app = aiming_from_a_lie();
+    push(&mut app, 1.0);
+    let held = Resting {
+        held: true,
+        ..STILL
+    };
+    stop_at(&mut app, Vec3::ZERO, held);
+    assert_eq!(
+        (phase(&app), round(&app).strokes(0)),
+        (PuttPhase::Aiming, 1)
+    );
+    assert_eq!(balls(&mut app), [(0, TEE + Vec3::Y * BALL_RADIUS, 0.0)]);
+}
+
+#[test]
+fn a_small_nudge_does_not_drop_the_aim() {
+    // In front of the windmill every passing sail may brush the ball. Losing the aim each time
+    // would leave no time to putt.
+    let mut app = aiming_from_a_lie();
+    let aim = app.world().resource::<aim::Aim>().0;
+    for _ in 0..4 {
+        push(&mut app, 0.1);
+        assert_eq!(phase(&app), PuttPhase::Aiming);
+        assert_eq!(app.world().resource::<aim::Aim>().0, aim);
+    }
+    // But many nudges can add up. If it falls then, it goes back to where it lay.
+    push(&mut app, 0.2);
+    assert_eq!(phase(&app), PuttPhase::Rolling);
+    app.world_mut().trigger(OffCourse { member: 0 });
+    app.update();
+    assert_eq!(balls(&mut app), [(0, LIE, 0.0)]);
+}
+
+#[test]
+fn a_push_drops_the_aim_even_with_a_key_held() {
+    let mut app = aiming_from_a_lie();
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::ArrowUp);
+    push(&mut app, 1.0);
+    assert_eq!(phase(&app), PuttPhase::Rolling);
+    assert!(!app.world().resource::<aim::Aiming>().can_cancel());
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .reset_all();
+    stop_at(&mut app, LIE, STILL);
+    app.update();
+    assert_eq!(phase(&app), PuttPhase::Aiming);
+    assert_eq!(app.world().resource::<aim::Aim>().0, None);
+}
+
+#[test]
+fn a_putt_is_not_taken_for_a_push() {
+    // With the keys, the putt and the check for pushes happen in the same frame.
+    let mut app = aiming_from_a_lie();
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::Space);
+    app.update();
+    app.update();
+    assert_eq!(
+        (phase(&app), round(&app).strokes(0)),
+        (PuttPhase::Rolling, 2)
+    );
+    assert_eq!(count::<Pushed>(&mut app), 0);
+}
+
+#[test]
+fn a_ball_pushed_off_remembers_the_last_putt() {
+    let mut app = aiming_from_a_lie();
+    push(&mut app, 1.0);
+    app.world_mut().trigger(OffCourse { member: 0 });
+    app.update();
+    push(&mut app, 1.0);
+    let held = Resting {
+        held: true,
+        ..STILL
+    };
+    stop_at(&mut app, Vec3::ZERO, held);
+    assert_eq!(balls(&mut app), [(0, TEE + Vec3::Y * BALL_RADIUS, 0.0)]);
+}
