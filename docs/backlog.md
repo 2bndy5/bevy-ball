@@ -8,6 +8,8 @@ Format: `- [ ] **area**: problem — where — (found in)`.
 
 ## Open
 
+- [ ] **next feature**: pickups with temporary effects, such as a hop. Before couch co-op, because a
+  co-op puzzle may need one as its tool — (owner)
 - [ ] **comments**: `tilt.rs` module doc says "plain math with no ECS", but the file also holds
   `TiltPlugin` and `apply_tilt_gravity` — `src/tilt.rs` — (M1–3 review)
 - [ ] **comments**: `ball.rs` says colliders arrive "a few frames after" the meshes; really the

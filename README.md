@@ -38,8 +38,19 @@ quitting a run (Esc) records nothing.
 
 **Play the course** asks who's playing (up to four profiles) and, if gamepads are connected, who
 uses which: press a button on yours. Players without their own share one, and the game says when
-to pass it on. Everyone finishes the hole in turn, and the scorecard follows; whoever took the
-fewest strokes over the course wins. You can also practise the holes alone, one after another.
+to pass it on. Whoever took the fewest strokes over the course wins. You can also practise the
+holes alone, one after another.
+
+The **Turns** button chooses how you take turns:
+
+- **Bumping:** everyone's ball is on the course at once, and you take one stroke each. After the tee
+  shots, whoever is farthest from the cup goes next. Knock a ball into the cup and it's sunk, with
+  the strokes its player had taken. Knock one off the course, or into a machine that keeps it, and it
+  goes back where it lay, at no cost.
+- **One at a time:** a player finishes the hole, then the next one plays it.
+
+It starts on Bumping with two or more gamepads connected, and on One at a time otherwise: sharing a
+phone, Bumping means passing it on after nearly every stroke.
 
 - Each hole has a **par**. Stars: one for sinking it, one for par, one for beating par.
 - Leaving the course costs an extra stroke, and the ball goes back to where it was hit from.
@@ -134,7 +145,7 @@ Tasks (see `nurfile`):
 | `nur levels`               | Regenerate the `.map` files made by `tools/levels/` scripts. |
 | `nur textures`             | Regenerate the level textures.                          |
 | `nur font`                 | Make the font again after adding an icon (needs Python). |
-| `nur trials`               | Putt hundreds of balls at machines: none may get stuck. |
+| `nur trials`               | Putt hundreds of balls at machines and at each other: none may get stuck. |
 | `nur models`               | Export `models/*.blend` to `assets/models/` (needs [Blender]). |
 
 On Linux, Bevy needs `libasound2-dev libudev-dev libwayland-dev` (or your distro's equivalents).

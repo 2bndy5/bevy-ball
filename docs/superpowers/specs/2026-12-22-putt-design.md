@@ -43,6 +43,7 @@ Each part is playable, and gets its own plan and pull request.
    steps: first the river, the wheel and their hole (2a), then the rest (2b).
 3. **Bumping:** one stroke each with every ball on the course; the farthest from the cup goes next.
    This is the end goal **(owner)**, so parts 1 and 2 must not assume there's only one ball.
+   See [its own design](2026-12-23-putt-bumping-design.md).
 
 ## Rules
 
