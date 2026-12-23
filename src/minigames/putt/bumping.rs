@@ -4,13 +4,20 @@
 //! Turns go through the same [`PuttPhase`]s as one at a time. What differs is that a stroke isn't
 //! over until *every* ball has stopped, and that a ball may be sunk, lost or stuck without its
 //! player having done anything: that never costs them a stroke.
+use avian3d::prelude::{Collider, Position, Sensor, SpatialQuery, SpatialQueryFilter};
 use bevy::prelude::*;
 
 use super::{
-    ENJOY_SECS, Flow, HitFrom, MAX_STROKES, Next, PuttPhase, PuttRound, Tee, facing, hud::Announce,
-    out_of_strokes_text, physics::Resting,
+    ENJOY_SECS, Flow, HitFrom, MAX_STROKES, Next, PuttPhase, PuttRound, Tee, facing,
+    hud::Announce,
+    out_of_strokes_text,
+    physics::{PuttBall, Resting},
 };
-use crate::{ball::BallSpawned, camera::OffCamera, party::TurnOrder};
+use crate::{
+    ball::{BALL_RADIUS, BallSpawned},
+    camera::OffCamera,
+    party::TurnOrder,
+};
 
 /// A ball that has been put back this often in one stroke counts as stopped, whatever it does.
 /// Otherwise a machine that won't leave it alone would hold up the turn for ever.
@@ -94,6 +101,99 @@ pub(super) fn watch_balls(mut flow: Flow) {
     }
     if !moving && stuck.is_empty() {
         flow.end_stroke();
+    }
+}
+
+/// Where to put a ball down that belongs at `at`, so it doesn't share the place with one of the
+/// balls at `taken`: right there if it can, otherwise beside it, where there's `open` ground.
+fn free_spot(at: Vec3, taken: &[Vec3], open: impl Fn(Vec3) -> bool) -> Vec3 {
+    let free = |spot: Vec3| {
+        taken
+            .iter()
+            .all(|ball| ball.distance(spot) >= 2.0 * BALL_RADIUS)
+    };
+    if free(at) {
+        return at;
+    }
+    // Eight places around it, then eight a ball's width further out.
+    [2.2, 4.4]
+        .into_iter()
+        .flat_map(|rings| (0..8).map(move |i| (rings, i as f32 * std::f32::consts::FRAC_PI_4)))
+        .map(|(rings, turn)| at + Quat::from_rotation_y(turn) * Vec3::X * rings * BALL_RADIUS)
+        .find(|&spot| free(spot) && open(spot))
+        // Never needed on a real course, but on top is better than inside.
+        .unwrap_or(at + Vec3::Y * 2.1 * BALL_RADIUS)
+}
+
+/// Moves a ball aside that was put down on top of another.
+///
+/// It runs in `PostUpdate`, after the commands that spawned the ball and before the next physics
+/// step: two balls in one place would be flung apart.
+///
+/// `If` skips the system when its parameter isn't available: headless tests have no physics.
+#[allow(clippy::type_complexity)]
+pub(super) fn make_room(
+    mut balls: Query<(
+        Entity,
+        Ref<PuttBall>,
+        &mut Transform,
+        &mut HitFrom,
+        Option<&mut Lie>,
+    )>,
+    not_solid: Query<(), Or<(With<PuttBall>, With<Sensor>)>>,
+    space: If<SpatialQuery>,
+    mut commands: Commands,
+) {
+    let placed: Vec<Entity> = balls
+        .iter()
+        .filter(|(_, ball, ..)| ball.is_added())
+        .map(|(entity, ..)| entity)
+        .collect();
+    let shape = Collider::sphere(BALL_RADIUS);
+    let anything = SpatialQueryFilter::default();
+    let open = |spot: Vec3| {
+        // Raised a little, so the ground it lies on isn't in its way.
+        let clear = space
+            .shape_intersections(&shape, spot + Vec3::Y * 0.02, Quat::IDENTITY, &anything)
+            .into_iter()
+            .all(|entity| not_solid.contains(entity));
+        let ground = space.cast_ray_predicate(
+            spot,
+            Dir3::NEG_Y,
+            BALL_RADIUS + 0.1,
+            true,
+            &anything,
+            &|entity| !not_solid.contains(entity),
+        );
+        clear && ground.is_some()
+    };
+    for entity in placed {
+        let others: Vec<Vec3> = balls
+            .iter()
+            .filter(|(other, ..)| *other != entity)
+            .map(|(_, _, at, ..)| at.translation)
+            .collect();
+        let Ok((_, _, mut at, mut hit_from, lie)) = balls.get_mut(entity) else {
+            continue;
+        };
+        let asked = at.translation;
+        let spot = free_spot(asked, &others, open);
+        if spot == asked {
+            continue;
+        }
+        at.translation = spot;
+        // Avian copied the `Transform` when the ball was spawned, and goes by its own copy now.
+        // (`SpatialQuery` reads every `Position`, so this system can't also write them directly.)
+        commands.entity(entity).insert(Position(spot));
+        let there = |place: Vec3| place.distance(asked) < 0.1;
+        if there(hit_from.0) {
+            hit_from.0 = spot;
+        }
+        if let Some(mut lie) = lie
+            && there(lie.at)
+        {
+            lie.at = spot;
+        }
     }
 }
 
@@ -269,5 +369,89 @@ impl Flow<'_, '_> {
                 self.next_phase.set(PuttPhase::Scorecard);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use avian3d::prelude::RigidBody;
+
+    use super::*;
+    use crate::ball::{Ball, ball_bundle, tests::physics_app};
+
+    #[test]
+    fn a_free_spot_is_where_you_asked() {
+        assert_eq!(free_spot(Vec3::ZERO, &[Vec3::X], |_| true), Vec3::ZERO);
+    }
+
+    #[test]
+    fn a_taken_spot_moves_you_right_beside_it() {
+        let spot = free_spot(Vec3::ZERO, &[Vec3::ZERO], |at| at.x < -0.1);
+        assert!(spot.x < -0.1, "{spot}");
+        assert!((spot.length() - 2.2 * BALL_RADIUS).abs() < 1e-4, "{spot}");
+        // The next one goes somewhere else again.
+        let third = free_spot(Vec3::ZERO, &[Vec3::ZERO, spot], |_| true);
+        assert!(third.distance(spot) > 2.0 * BALL_RADIUS, "{third}");
+    }
+
+    #[test]
+    fn nowhere_to_go_is_on_top() {
+        let spot = free_spot(Vec3::ZERO, &[Vec3::ZERO], |_| false);
+        assert_eq!(spot, Vec3::Y * 2.1 * BALL_RADIUS);
+    }
+
+    /// Two balls put down in the same place, with a wall 0.3 m to one side and a drop 0.3 m to
+    /// the other.
+    #[test]
+    fn a_crowded_tee_uses_neither_the_wall_nor_the_drop() {
+        let mut app = physics_app();
+        app.add_systems(PostUpdate, make_room);
+        for (size, at) in [
+            (Vec3::new(5.0, 1.0, 20.0), Vec3::new(2.2, -0.5, 0.0)),
+            (Vec3::new(1.0, 2.0, 20.0), Vec3::new(0.8, 1.0, 0.0)),
+        ] {
+            app.world_mut().spawn((
+                RigidBody::Static,
+                Collider::cuboid(size.x, size.y, size.z),
+                Transform::from_translation(at),
+            ));
+        }
+        for _ in 0..5 {
+            app.update();
+        }
+        let tee = Vec3::Y * BALL_RADIUS;
+        let balls = [0, 1].map(|member| {
+            let player = app.world_mut().spawn_empty().id();
+            let ball = app
+                .world_mut()
+                .spawn((
+                    Ball { player },
+                    PuttBall { member },
+                    HitFrom(tee),
+                    Lie {
+                        at: tee,
+                        put_back: 0,
+                    },
+                    ball_bundle(BALL_RADIUS),
+                    Transform::from_translation(tee),
+                ))
+                .insert(crate::minigames::putt::physics::surface())
+                .id();
+            for _ in 0..5 {
+                app.update();
+            }
+            ball
+        });
+        for _ in 0..60 {
+            app.update();
+        }
+        let at = |ball| app.world().get::<Transform>(ball).unwrap().translation;
+        let [first, second] = balls.map(at);
+        assert!(first.distance(second) >= 2.0 * BALL_RADIUS - 0.01);
+        assert!(first.distance(tee) < 0.02, "the first stays put: {first}");
+        assert!((second.y - BALL_RADIUS).abs() < 0.02, "{second}");
+        // Putting back must use the new place too.
+        let HitFrom(from) = *app.world().get::<HitFrom>(balls[1]).unwrap();
+        assert!(from.distance(second) < 0.05, "{from} {second}");
     }
 }

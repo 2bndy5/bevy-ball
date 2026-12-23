@@ -148,6 +148,7 @@ impl Plugin for PuttPlugin {
                 OnEnter(PuttPhase::Rolling),
                 bumping::begin_stroke.run_if(is_bumping),
             )
+            .add_systems(PostUpdate, bumping::make_room.run_if(is_bumping))
             .add_systems(
                 Update,
                 (
