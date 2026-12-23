@@ -26,6 +26,10 @@ pub struct PlayerCamera {
     pub shown_tilt: Vec2,
 }
 
+/// A ball its player's camera doesn't follow, because it's following another one of theirs.
+#[derive(Component, Debug, Default)]
+pub struct OffCamera;
+
 /// How fast the camera turns at full yaw input, in radians per second.
 const TURN_SPEED: f32 = 2.0;
 /// How quickly the camera catches up with the ball and the tilt (higher is snappier).
@@ -133,11 +137,15 @@ pub fn camera_pose(camera: &PlayerCamera, tilt: Quat) -> Transform {
     }
 }
 
+#[allow(clippy::type_complexity)]
 fn chase(
     time: Res<Time>,
     config: Res<TiltConfig>,
     follow: Res<CameraFollow>,
-    balls: Query<(&Ball, &Transform, Option<&LinearVelocity>), Without<PlayerCamera>>,
+    balls: Query<
+        (&Ball, &Transform, Option<&LinearVelocity>),
+        (Without<PlayerCamera>, Without<OffCamera>),
+    >,
     players: Query<(&TiltInput, &InputSource)>,
     mut cameras: Query<(&mut PlayerCamera, &mut Transform)>,
 ) {

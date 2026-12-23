@@ -11,7 +11,10 @@ use crate::{
     ui::{ButtonRole, DefaultFocus},
 };
 
+mod bumps;
+
 const TEE: Vec3 = Vec3::new(1.0, 0.0, 2.0);
+const CUP: Vec3 = Vec3::new(1.0, -0.5, -20.0);
 
 /// The menu, with a two-hole course (pars 2 and 3) and profiles Ana (active) and Bo.
 fn app() -> App {
@@ -74,6 +77,12 @@ fn ready(app: &mut App) {
         GlobalTransform::from_translation(TEE),
         ChildOf(root),
     ));
+    app.world_mut().spawn((
+        Hole,
+        Collider::cuboid(0.75, 0.375, 0.75),
+        GlobalTransform::from_translation(CUP),
+        ChildOf(root),
+    ));
     app.world_mut().trigger(SceneCollidersReady {
         scene_root_entity: root,
         collider_entities: vec![],
@@ -89,6 +98,10 @@ fn course(devices: [Device; 2]) -> App {
 }
 
 fn start_with(app: &mut App, devices: [Device; 2]) {
+    start_in_order(app, devices, TurnOrder::OneAtATime);
+}
+
+fn start_in_order(app: &mut App, devices: [Device; 2], order: TurnOrder) {
     let member = |profile: &str, device| Member {
         profile: profile.into(),
         device,
@@ -96,7 +109,7 @@ fn start_with(app: &mut App, devices: [Device; 2]) {
     app.insert_resource(Party {
         members: vec![member("Ana", devices[0]), member("Bo", devices[1])],
         current: 0,
-        order: crate::party::TurnOrder::OneAtATime,
+        order,
     });
     app.world_mut().trigger(StartCourse);
     app.update();

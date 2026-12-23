@@ -61,6 +61,10 @@ impl Round {
         Self { order, ..self }
     }
 
+    pub fn order(&self) -> TurnOrder {
+        self.order
+    }
+
     /// The hole being played.
     pub fn hole(&self) -> usize {
         self.hole

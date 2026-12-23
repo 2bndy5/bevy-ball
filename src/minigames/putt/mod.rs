@@ -7,14 +7,18 @@
 //! - [`shot`]: the math of a putt.
 //! - [`aim`]: reading the player's device, and the arrow.
 //! - [`physics`]: rolling to a stop, the cup, leaving the course.
+//! - [`bumping`]: strokes with everyone's ball on the course.
 //! - [`hud`]: everything on screen.
 use avian3d::prelude::{Collider, SimpleCollider};
-use bevy::{ecs::system::SystemParam, prelude::*};
+use bevy::{
+    ecs::{query::QueryData, system::SystemParam},
+    prelude::*,
+};
 use bevy_trenchbroom::physics::SceneCollidersReady;
 
 use crate::{
     ball::{BALL_RADIUS, Ball, BallSpawned, ball_bundle, ball_start},
-    camera::PlayerCamera,
+    camera::{OffCamera, PlayerCamera},
     input::Player,
     level::{
         BallStart, CurrentLevel, Hole, LevelEntry, LevelRoot, LevelSet, LevelSets, despawn_level,
@@ -28,11 +32,13 @@ use crate::{
     state::MiniGame,
 };
 use aim::Shoot;
+use bumping::{Lie, Pause, is_bumping};
 use hud::Announce;
 use physics::{OffCourse, PuttBall, Resting, Sunk, launch, surface};
 use round::{MAX_STROKES, Next, Round};
 
 pub mod aim;
+pub mod bumping;
 pub mod hud;
 pub mod physics;
 pub mod round;
@@ -97,6 +103,17 @@ struct Tee {
     yaw: f32,
 }
 
+/// Where the cup is: the middle of the [`Hole`].
+#[derive(Resource, Debug, Clone, Copy)]
+struct Cup(Vec3);
+
+/// The camera's yaw to look from one place towards another.
+fn facing(from: Vec3, to: Vec3) -> f32 {
+    // Yaw θ looks along (-sin θ, -cos θ).
+    let way = to - from;
+    (-way.x).atan2(-way.z)
+}
+
 /// Where a ball was last hit from, to put it back if it leaves the course.
 #[derive(Component, Debug, Clone, Copy)]
 struct HitFrom(Vec3);
@@ -120,12 +137,17 @@ impl Plugin for PuttPlugin {
             .add_observer(hole_ready)
             .add_observer(take_turn)
             .add_observer(on_shoot)
+            .init_resource::<Pause>()
             .add_observer(on_sunk)
             .add_observer(on_off_course)
             .add_observer(next_hole)
             .add_observer(play_again)
             .add_systems(OnEnter(MiniGame::Putt), (start_round, aim::spawn_arrow))
             .add_systems(OnExit(MiniGame::Putt), leave_putt)
+            .add_systems(
+                OnEnter(PuttPhase::Rolling),
+                bumping::begin_stroke.run_if(is_bumping),
+            )
             .add_systems(
                 Update,
                 (
@@ -141,7 +163,16 @@ impl Plugin for PuttPlugin {
                     // After reading the devices, which could start a new aim.
                     notice_push.run_if(in_state(PuttPhase::Aiming)),
                     aim::draw_arrow,
-                    watch_ball.run_if(in_state(PuttPhase::Rolling)),
+                    watch_ball
+                        .run_if(in_state(PuttPhase::Rolling))
+                        .run_if(not(is_bumping)),
+                    (
+                        bumping::note_lies.run_if(not(in_state(PuttPhase::Rolling))),
+                        bumping::tick_pause,
+                        bumping::watch_balls.run_if(in_state(PuttPhase::Rolling)),
+                    )
+                        .chain()
+                        .run_if(is_bumping),
                     quit,
                 )
                     .chain()
@@ -186,6 +217,20 @@ impl Levels<'_> {
     }
 }
 
+/// What the rules need to know about a ball. (Deriving [`QueryData`] gives a query's parts
+/// names, which reads better than a long tuple.)
+#[derive(QueryData)]
+struct BallParts {
+    entity: Entity,
+    ball: &'static PuttBall,
+    at: &'static Transform,
+    hit_from: &'static HitFrom,
+    pushed: Option<&'static Pushed>,
+    /// Only while [`bumping`].
+    lie: Option<&'static Lie>,
+    resting: &'static Resting,
+}
+
 /// Everything moving a round along needs, so the systems and observers below stay short.
 #[derive(SystemParam)]
 struct Flow<'w, 's> {
@@ -194,32 +239,22 @@ struct Flow<'w, 's> {
     party: Option<ResMut<'w, Party>>,
     course: Option<Res<'w, PuttCourse>>,
     tee: Option<Res<'w, Tee>>,
+    cup: Option<Res<'w, Cup>>,
+    pause: ResMut<'w, Pause>,
     levels: Levels<'w>,
     save: Option<ResMut<'w, Save>>,
     players: Query<'w, 's, (Entity, &'static Player)>,
-    balls: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static PuttBall,
-            &'static Transform,
-            &'static HitFrom,
-            Option<&'static Pushed>,
-        ),
-    >,
+    balls: Query<'w, 's, BallParts>,
     cameras: Query<'w, 's, &'static PlayerCamera>,
     gamepads: Query<'w, 's, Entity, With<Gamepad>>,
     next_phase: ResMut<'w, NextState<PuttPhase>>,
 }
 
 impl Flow<'_, '_> {
-    /// Starts the turn of whoever is next. `previous` is who played last on this hole.
-    fn start_turn(&mut self, previous: Option<usize>, tee: Tee) {
+    /// Starts `member`'s turn. `previous` is who played last on this hole.
+    fn start_turn(&mut self, previous: Option<usize>, member: usize, tee: Tee) {
+        let bumping = self.bumping();
         let (Some(round), Some(party)) = (&self.round, &mut self.party) else {
-            return;
-        };
-        let Some(member) = round.0.next_player(&[]) else {
             return;
         };
         party.current = member;
@@ -229,12 +264,16 @@ impl Flow<'_, '_> {
             let name = &party.members[member].profile;
             self.commands.trigger(Announce(format!("{name}'s turn")));
         }
-        for (entity, ball, ..) in &self.balls {
-            if round.0.finished(ball.member) {
-                self.commands.entity(entity).despawn();
+        for ball in &self.balls {
+            if round.0.finished(ball.ball.member) {
+                self.commands.entity(ball.entity).despawn();
             }
         }
-        self.place_ball(member, tee.position, tee.position, tee.yaw);
+        if bumping {
+            self.take_up_ball(member, tee);
+        } else {
+            self.place_ball(member, tee.position, tee.position, Some(tee.yaw));
+        }
         self.next_phase.set(if pass {
             PuttPhase::Handover
         } else {
@@ -242,19 +281,28 @@ impl Flow<'_, '_> {
         });
     }
 
-    /// Puts a fresh, still ball for `member` at `position`, instead of any they had. The camera
-    /// turns to `yaw`. `hit_from` is where it goes if it's lost before the next putt.
-    fn place_ball(&mut self, member: usize, position: Vec3, hit_from: Vec3, yaw: f32) {
-        for (entity, ball, ..) in &self.balls {
-            if ball.member == member {
-                self.commands.entity(entity).despawn();
-            }
+    /// The ball of `member`, if it's on the course.
+    fn ball_of(&self, member: usize) -> Option<BallPartsItem<'_, '_>> {
+        self.balls.iter().find(|ball| ball.ball.member == member)
+    }
+
+    /// Puts a fresh, still ball for `member` at `position`, instead of any they had. `hit_from`
+    /// is where it goes if it's lost before the next putt. The camera turns to it, looking along
+    /// the yaw `view`; with `None` it stays on another player's ball.
+    fn place_ball(
+        &mut self,
+        member: usize,
+        position: Vec3,
+        hit_from: Vec3,
+        view: Option<f32>,
+    ) -> Option<Entity> {
+        if let Some(old) = self.ball_of(member) {
+            let old = old.entity;
+            self.commands.entity(old).despawn();
         }
         // There's one screen and one camera, so every ball belongs to player 0 as far as the
         // camera is concerned; `PuttBall` says whose it is in the round.
-        let Some((player, _)) = self.players.iter().find(|(_, player)| player.index == 0) else {
-            return;
-        };
+        let (player, _) = self.players.iter().find(|(_, player)| player.index == 0)?;
         let ball = self
             .commands
             .spawn((
@@ -267,26 +315,31 @@ impl Flow<'_, '_> {
             ))
             .insert(surface())
             .id();
-        self.commands.trigger(BallSpawned { ball, player, yaw });
+        match view {
+            Some(yaw) => self.commands.trigger(BallSpawned { ball, player, yaw }),
+            None => {
+                self.commands.entity(ball).insert(OffCamera);
+            }
+        }
+        Some(ball)
+    }
+
+    /// Which way the camera looks now.
+    fn yaw(&self) -> f32 {
+        self.cameras.iter().next().map_or(0.0, |camera| camera.yaw)
     }
 
     /// Puts `member`'s ball back where it was hit from, looking the same way.
     fn return_ball(&mut self, member: usize) {
-        let from = self
-            .balls
-            .iter()
-            .find(|(_, ball, ..)| ball.member == member)
-            .map(|(.., from, _)| from.0);
-        let yaw = self.cameras.iter().next().map_or(0.0, |camera| camera.yaw);
+        let from = self.ball_of(member).map(|ball| ball.hit_from.0);
         if let Some(from) = from {
-            self.place_ball(member, from, from, yaw);
+            self.place_ball(member, from, from, Some(self.yaw()));
         }
     }
 
     /// Puts `member`'s ball down at `position`, looking the same way, to putt again.
     fn put_back(&mut self, member: usize, position: Vec3, hit_from: Vec3) {
-        let yaw = self.cameras.iter().next().map_or(0.0, |camera| camera.yaw);
-        self.place_ball(member, position, hit_from, yaw);
+        self.place_ball(member, position, hit_from, Some(self.yaw()));
         self.next_phase.set(PuttPhase::Aiming);
     }
 
@@ -307,9 +360,9 @@ impl Flow<'_, '_> {
         }
         match next {
             Next::SamePlayer => self.next_phase.set(PuttPhase::Aiming),
-            Next::Player(_) => {
+            Next::Player(next) => {
                 if let Some(tee) = self.tee.as_deref().copied() {
-                    self.start_turn(Some(member), tee);
+                    self.start_turn(Some(member), next, tee);
                 }
             }
             Next::HoleOver => self.next_phase.set(PuttPhase::Scorecard),
@@ -443,16 +496,25 @@ fn hole_ready(
     };
     let tee = Tee { position, yaw };
     flow.commands.insert_resource(tee);
-    flow.start_turn(None, tee);
+    let first = flow
+        .round
+        .as_ref()
+        .and_then(|round| round.0.next_player(&vec![0.0; round.0.players()]));
+    if let Some(first) = first {
+        flow.start_turn(None, first, tee);
+    }
 
-    let cup = children
+    let Some((collider, transform)) = children
         .iter_descendants(root)
-        .find_map(|entity| holes.get(entity).ok());
-    if let (Some((collider, transform)), Some(mut meshes), Some(mut materials)) =
-        (cup, meshes, materials)
-    {
-        let (_, rotation, translation) = transform.to_scale_rotation_translation();
-        let foot = collider.aabb(translation, rotation, 0.0).center();
+        .find_map(|entity| holes.get(entity).ok())
+    else {
+        error!("The hole has no cup");
+        return;
+    };
+    let (_, rotation, translation) = transform.to_scale_rotation_translation();
+    let foot = collider.aabb(translation, rotation, 0.0).center();
+    flow.commands.insert_resource(Cup(foot));
+    if let (Some(mut meshes), Some(mut materials)) = (meshes, materials) {
         // A child of the level, so it goes away with it. It has no collider: balls roll
         // straight through the pole.
         flow.commands
@@ -510,16 +572,13 @@ fn on_shoot(shoot: On<Shoot>, phase: Option<Res<State<PuttPhase>>>, mut flow: Fl
         return;
     };
     let member = party.current;
-    let Some((entity, _, at, ..)) = flow
-        .balls
-        .iter()
-        .find(|(_, ball, ..)| ball.member == member)
-    else {
+    let Some(ball) = flow.balls.iter().find(|ball| ball.ball.member == member) else {
         return;
     };
+    let entity = ball.entity;
     round.0.shoot(member);
     flow.commands.entity(entity).insert((
-        HitFrom(at.translation),
+        HitFrom(ball.at.translation),
         Resting::default(),
         launch(shoot.0),
     ));
@@ -572,11 +631,17 @@ fn notice_push(
 
 /// The ball dropped in. [`watch_ball`] moves on after a moment.
 fn on_sunk(sunk: On<Sunk>, phase: Option<Res<State<PuttPhase>>>, mut flow: Flow) {
+    let bumping = flow.bumping();
+    let knocked_in = bumping && !flow.is_current(sunk.member);
     let Some(round) = &mut flow.round else { return };
     if round.0.finished(sunk.member) {
         return;
     }
     round.0.sink(sunk.member);
+    if knocked_in {
+        flow.knocked_in(sunk.member);
+        return;
+    }
     let (strokes, par) = (round.0.strokes(sunk.member), round.0.par(round.0.hole()));
     let cheer = match strokes {
         1 => "Hole in one!",
@@ -587,14 +652,22 @@ fn on_sunk(sunk: On<Sunk>, phase: Option<Res<State<PuttPhase>>>, mut flow: Flow)
     flow.commands.trigger(Announce(cheer.into()));
     // Now, not after the pause: they may quit during it.
     flow.record(sunk.member);
+    if bumping {
+        flow.pause.0 = ENJOY_SECS;
+    }
     // A ball that had come to rest can still drop in; `watch_ball` only watches rolling ones.
     if phase.is_some_and(|phase| *phase.get() == PuttPhase::Aiming) {
         flow.next_phase.set(PuttPhase::Rolling);
     }
 }
 
-fn on_off_course(off: On<OffCourse>, mut flow: Flow) {
+fn on_off_course(off: On<OffCourse>, phase: Option<Res<State<PuttPhase>>>, mut flow: Flow) {
     let member = off.member;
+    if flow.bumping() {
+        let rolling = phase.is_some_and(|phase| *phase.get() == PuttPhase::Rolling);
+        flow.went_off(member, rolling);
+        return;
+    }
     let Some(round) = &mut flow.round else { return };
     if round.0.finished(member) {
         return;
@@ -602,8 +675,8 @@ fn on_off_course(off: On<OffCourse>, mut flow: Flow) {
     let pushed = flow
         .balls
         .iter()
-        .find(|(_, ball, ..)| ball.member == member)
-        .and_then(|(.., hit, pushed)| Some((hit.0, pushed.copied()?)));
+        .find(|ball| ball.ball.member == member)
+        .and_then(|ball| Some((ball.hit_from.0, ball.pushed.copied()?)));
     if let Some((hit_from, Pushed { from })) = pushed {
         // They didn't hit it there. Back to where it lay.
         flow.commands
@@ -776,6 +849,8 @@ fn leave_putt(
     commands.remove_resource::<PuttCourse>();
     commands.remove_resource::<Party>();
     commands.remove_resource::<Tee>();
+    commands.remove_resource::<Cup>();
+    commands.insert_resource(Pause::default());
 }
 
 #[cfg(test)]
