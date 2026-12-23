@@ -655,3 +655,52 @@ fn a_small_nudge_does_not_drop_the_aim() {
     app.update();
     assert_eq!(balls(&mut app), [(0, LIE, 0.0)]);
 }
+
+#[test]
+fn a_push_drops_the_aim_even_with_a_key_held() {
+    let mut app = aiming_from_a_lie();
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::ArrowUp);
+    push(&mut app, 1.0);
+    assert_eq!(phase(&app), PuttPhase::Rolling);
+    assert!(!app.world().resource::<aim::Aiming>().can_cancel());
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .reset_all();
+    stop_at(&mut app, LIE, STILL);
+    app.update();
+    assert_eq!(phase(&app), PuttPhase::Aiming);
+    assert_eq!(app.world().resource::<aim::Aim>().0, None);
+}
+
+#[test]
+fn a_putt_is_not_taken_for_a_push() {
+    // With the keys, the putt and the check for pushes happen in the same frame.
+    let mut app = aiming_from_a_lie();
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::Space);
+    app.update();
+    app.update();
+    assert_eq!(
+        (phase(&app), round(&app).strokes(0)),
+        (PuttPhase::Rolling, 2)
+    );
+    assert_eq!(count::<Pushed>(&mut app), 0);
+}
+
+#[test]
+fn a_ball_pushed_off_remembers_the_last_putt() {
+    let mut app = aiming_from_a_lie();
+    push(&mut app, 1.0);
+    app.world_mut().trigger(OffCourse { member: 0 });
+    app.update();
+    push(&mut app, 1.0);
+    let held = Resting {
+        held: true,
+        ..STILL
+    };
+    stop_at(&mut app, Vec3::ZERO, held);
+    assert_eq!(balls(&mut app), [(0, TEE + Vec3::Y * BALL_RADIUS, 0.0)]);
+}

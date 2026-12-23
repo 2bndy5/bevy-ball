@@ -9,7 +9,7 @@ use brush.nu *
 const WALL = 8 # thickness of the side walls
 const SOLID = 24 # how high they're solid; above that they're glass, to see the ball from the side
 const HEIGHT = 48 # from the floor to the lid
-const LID = 10 # thickness of the lid: more than the step down into a corner, so no gap opens
+const LID = 12 # thickness of the lid: more than the step down into a corner, so no gap opens
 const CORNER = 1.25 # how much steeper corners are than straights
 
 # A block whose bottom and top may slope along `u`. `at` is a point [x y]; `a` and `b` are ranges

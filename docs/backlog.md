@@ -56,6 +56,9 @@ Format: `- [ ] **area**: problem — where — (found in)`.
 - [ ] **levels**: on Watermill a full-power putt from the lower green back at the weir can hop the
   low outer wall (2 of 240) —
   `tools/levels/putt/04_watermill.nu` — (putt part 2a review)
+- [ ] **putt**: a ball that a sail pins while its player is already aiming isn't given back (they can
+  still putt it); check whether it always gets free — `src/minigames/putt/mod.rs` `notice_push` —
+  (putt part 2b review)
 - [ ] **tests**: `a_missing_model_is_reported` allows about a second, which a busy CI runner might
   miss: use `update_until`'s limit; and rewrap the long doc comment above
   `start_when_level_sets_load` — `src/level/mod.rs` — (putt part 2a review)

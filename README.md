@@ -6,7 +6,8 @@ hosting several mini-games in one app.
 - **Original**: tilt the level to roll your ball, collect coins to open the goal, and reach it
   before time runs out.
 - **Putt**: aim, putt, and sink the ball in as few strokes as you can. One to four players take
-  turns on a four-hole course, the last with a water wheel driven by its river.
+  turns on a seven-hole course, with a water wheel driven by its river, a windmill whose sails
+  push the ball, and tunnels.
 - More mini-games are planned.
 
 Levels are made in [TrenchBroom] with bevy-ball's own entity types, and loaded with

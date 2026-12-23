@@ -130,12 +130,13 @@ impl Plugin for PuttPlugin {
                     aim::turn_camera
                         .run_if(in_state(PuttPhase::Aiming).or_else(in_state(PuttPhase::Rolling))),
                     aim::locate_ball,
-                    notice_push.run_if(in_state(PuttPhase::Aiming)),
                     // Also while the ball rolls: dragging turns the camera then.
                     aim::read_aim.run_if(
                         in_state(PuttPhase::Rolling)
                             .or_else(in_state(PuttPhase::Aiming).and_then(not(phase_is_new))),
                     ),
+                    // After reading the devices, which could start a new aim.
+                    notice_push.run_if(in_state(PuttPhase::Aiming)),
                     aim::draw_arrow,
                     watch_ball.run_if(in_state(PuttPhase::Rolling)),
                     quit,
@@ -228,7 +229,7 @@ impl Flow<'_, '_> {
                 self.commands.entity(entity).despawn();
             }
         }
-        self.place_ball(member, tee.position, tee.yaw);
+        self.place_ball(member, tee.position, tee.position, tee.yaw);
         self.next_phase.set(if pass {
             PuttPhase::Handover
         } else {
@@ -237,8 +238,8 @@ impl Flow<'_, '_> {
     }
 
     /// Puts a fresh, still ball for `member` at `position`, instead of any they had. The camera
-    /// turns to `yaw`.
-    fn place_ball(&mut self, member: usize, position: Vec3, yaw: f32) {
+    /// turns to `yaw`. `hit_from` is where it goes if it's lost before the next putt.
+    fn place_ball(&mut self, member: usize, position: Vec3, hit_from: Vec3, yaw: f32) {
         for (entity, ball, ..) in &self.balls {
             if ball.member == member {
                 self.commands.entity(entity).despawn();
@@ -255,7 +256,7 @@ impl Flow<'_, '_> {
                 Name::new("Putt ball"),
                 Ball { player },
                 PuttBall { member },
-                HitFrom(position),
+                HitFrom(hit_from),
                 ball_bundle(BALL_RADIUS),
                 Transform::from_translation(position),
             ))
@@ -273,14 +274,14 @@ impl Flow<'_, '_> {
             .map(|(.., from, _)| from.0);
         let yaw = self.cameras.iter().next().map_or(0.0, |camera| camera.yaw);
         if let Some(from) = from {
-            self.place_ball(member, from, yaw);
+            self.place_ball(member, from, from, yaw);
         }
     }
 
     /// Puts `member`'s ball down at `position`, looking the same way, to putt again.
-    fn put_back(&mut self, member: usize, position: Vec3) {
+    fn put_back(&mut self, member: usize, position: Vec3, hit_from: Vec3) {
         let yaw = self.cameras.iter().next().map_or(0.0, |camera| camera.yaw);
-        self.place_ball(member, position, yaw);
+        self.place_ball(member, position, hit_from, yaw);
         self.next_phase.set(PuttPhase::Aiming);
     }
 
@@ -538,6 +539,10 @@ fn notice_push(
     mut commands: Commands,
 ) {
     let Some(party) = party else { return };
+    // They've just putted, or it has sunk: it's meant to move.
+    if !matches!(*next_phase, NextState::Unchanged) {
+        return;
+    }
     for (entity, ball, at, velocity, mut resting) in &mut balls {
         if ball.member != party.current {
             continue;
@@ -595,12 +600,12 @@ fn on_off_course(off: On<OffCourse>, mut flow: Flow) {
         .balls
         .iter()
         .find(|(_, ball, ..)| ball.member == member)
-        .and_then(|(.., pushed)| pushed.copied());
-    if let Some(Pushed { from }) = pushed {
+        .and_then(|(.., hit, pushed)| Some((hit.0, pushed.copied()?)));
+    if let Some((hit_from, Pushed { from })) = pushed {
         // They didn't hit it there. Back to where it lay.
         flow.commands
             .trigger(Announce("Pushed off! No extra stroke".into()));
-        flow.put_back(member, from);
+        flow.put_back(member, from, hit_from);
         return;
     }
     round.0.fell(member);

@@ -117,7 +117,8 @@ open lane went downstream. The real one must keep these:
   sit nearly flush with the tower, so none gets behind them. How many putts get past depends on how
   *wide* the sails are, hardly on their weight, push or speed: at 0.6 m, 108 of 180.
 - A ball stopped against stopped sails (about 1 shot in 100) is returned with no extra stroke. A
-  ball the sails push while its player is aiming just rolls again, also for free.
+  ball the sails knock away while its player is aiming just rolls again, also for free. Small nudges
+  don't drop the aim: in front of the gateway every sail gives one.
 - **Tunnels:** balls stop on flat floors, and flat corners catch them however steep the straights
   are. Straights fall at least 1 in 6 and corners more, checked by `tools/tunnels.nu`. All 180
   shots came out of the right end.
