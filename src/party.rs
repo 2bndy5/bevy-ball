@@ -7,6 +7,21 @@ use bevy::prelude::*;
 /// The most people in a party.
 pub const MAX_PLAYERS: usize = 4;
 
+/// Each player's colour, by their place in the party: sRGB red, green and blue. None is close to
+/// the green of grass.
+pub const COLOURS: [[u8; 3]; MAX_PLAYERS] = [
+    [235, 80, 60],
+    [60, 120, 235],
+    [245, 200, 40],
+    [160, 80, 210],
+];
+
+/// A player's colour (see [`COLOURS`]).
+pub fn colour(player: usize) -> Color {
+    let [r, g, b] = COLOURS[player % MAX_PLAYERS];
+    Color::srgb_u8(r, g, b)
+}
+
 /// How a mini-game with turns decides who's next.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum TurnOrder {

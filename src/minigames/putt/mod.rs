@@ -17,7 +17,7 @@ use bevy::{
 use bevy_trenchbroom::physics::SceneCollidersReady;
 
 use crate::{
-    ball::{BALL_RADIUS, Ball, BallSpawned, ball_bundle, ball_start},
+    ball::{BALL_RADIUS, Ball, BallColour, BallSpawned, ball_bundle, ball_start},
     camera::{OffCamera, PlayerCamera},
     input::Player,
     level::{
@@ -310,6 +310,7 @@ impl Flow<'_, '_> {
                 Name::new("Putt ball"),
                 Ball { player },
                 PuttBall { member },
+                BallColour(member),
                 HitFrom(hit_from),
                 ball_bundle(BALL_RADIUS),
                 Transform::from_translation(position),
