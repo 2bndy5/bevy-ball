@@ -38,6 +38,12 @@ pub struct BallStart;
 #[derive(Debug, Clone, Default)]
 pub struct Goal;
 
+/// The bottom of a putt hole's cup: a ball that touches it is sunk. It sits below the green, so
+/// a fast ball passes over it. Texture it with `trigger`.
+#[solid_class(hooks(SceneHooks::new().convex_collider().with(Sensor)))]
+#[derive(Debug, Clone, Default)]
+pub struct Hole;
+
 /// A coin to collect.
 #[point_class(base(Transform, Visibility), color(255 200 0), size(-12 -12 -12, 12 12 12))]
 #[derive(Debug, Clone)]

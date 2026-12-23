@@ -37,6 +37,7 @@ pub enum MenuScreen {
 pub enum MiniGame {
     #[default]
     Original,
+    Putt,
 }
 
 /// Registers the states.

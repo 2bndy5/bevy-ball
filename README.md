@@ -109,7 +109,7 @@ Development switches (desktop only):
 
 | Environment variable           | Effect                                                     |
 |--------------------------------|------------------------------------------------------------|
-| `BEVY_BALL_DEV_LEVEL=3`        | Skip the menu and play level 3 of "original".               |
+| `BEVY_BALL_DEV_LEVEL=3`        | Skip the menu: level 3 of "original" (`putt/1`: putt hole 1) |
 | `BEVY_BALL_DEV_SCREEN=stats`   | Open the menu on a screen: `levels`, `profiles` or `stats`. |
 | `BEVY_BALL_WINDOW=1280x400`    | Set the window size (e.g. to check a short window).          |
 | `BEVY_BALL_SAVE=test.ron`      | Use this save file instead of the usual one.                 |

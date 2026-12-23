@@ -14,7 +14,7 @@ use crate::{
     level::CurrentLevel,
     progress::SaveData,
     save::Save,
-    state::{AppState, MenuScreen},
+    state::{AppState, MenuScreen, MiniGame},
 };
 
 /// Play a level: sets [`CurrentLevel`] and starts playing.
@@ -81,9 +81,25 @@ pub fn open_menu(
     });
 }
 
-fn play_level(play: On<PlayLevel>, mut commands: Commands, mut next: ResMut<NextState<AppState>>) {
+fn play_level(
+    play: On<PlayLevel>,
+    mut commands: Commands,
+    mut next: ResMut<NextState<AppState>>,
+    mut mini_game: ResMut<NextState<MiniGame>>,
+) {
     commands.insert_resource(play.0);
     next.set(AppState::Playing);
+    // Like the menu's screen in `open_menu`: `MiniGame` starts on this value.
+    mini_game.set(play.0.mini_game.state());
+}
+
+/// Esc, or gamepad Start/Select: a player wants out of the game and into the menu.
+pub fn wants_menu(keys: &Option<Res<ButtonInput<KeyCode>>>, gamepads: &Query<&Gamepad>) -> bool {
+    keys.as_ref()
+        .is_some_and(|keys| keys.just_pressed(KeyCode::Escape))
+        || gamepads.iter().any(|pad| {
+            pad.just_pressed(GamepadButton::Start) || pad.just_pressed(GamepadButton::Select)
+        })
 }
 
 fn back_to_menu(
@@ -211,6 +227,24 @@ mod tests {
         app.update();
         app.update();
         app
+    }
+
+    #[test]
+    fn playing_a_level_starts_its_mini_game() {
+        let mut app = app_with_levels(&["a.map"], &["Sam"]);
+        for kind in [MiniGameKind::Putt, MiniGameKind::Original] {
+            app.world_mut().trigger(PlayLevel(CurrentLevel {
+                mini_game: kind,
+                index: 0,
+            }));
+            app.update();
+            assert_eq!(
+                *app.world().resource::<State<MiniGame>>().get(),
+                kind.state()
+            );
+            app.world_mut().trigger(BackToMenu);
+            app.update();
+        }
     }
 
     #[test]

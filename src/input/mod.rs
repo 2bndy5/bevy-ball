@@ -12,6 +12,7 @@ use crate::{
     ball::BallSpawned,
     minigames::original::OriginalPhase,
     motion::{tilt_from_gravity, to_screen_frame},
+    state::MiniGame,
     tilt::{TiltConfig, clamp_tilt},
 };
 
@@ -162,13 +163,21 @@ fn spawn_first_player(mut commands: Commands) {
     ));
 }
 
+/// Whether putt is being played. Its levels don't tilt: it reads the devices itself.
+fn in_putt(mini_game: &Option<Res<State<MiniGame>>>) -> bool {
+    mini_game
+        .as_ref()
+        .is_some_and(|state| *state.get() == MiniGame::Putt)
+}
+
 /// Switches player 0 between motion and keyboard/gamepad to match [`MotionChoice`].
 fn apply_motion_choice(
     choice: Res<MotionChoice>,
     reading: Res<MotionReading>,
+    mini_game: Option<Res<State<MiniGame>>>,
     mut players: Query<(&Player, &mut InputSource)>,
 ) {
-    let wanted = if motion_wanted(*choice, &reading) {
+    let wanted = if motion_wanted(*choice, &reading) && !in_putt(&mini_game) {
         InputSource::MotionSensor
     } else {
         InputSource::KeyboardMouse
@@ -263,8 +272,15 @@ pub fn read_player_input(
     config: Res<TiltConfig>,
     reading: Res<MotionReading>,
     countdown: Option<Res<CalibrationCountdown>>,
+    mini_game: Option<Res<State<MiniGame>>>,
     mut players: Query<(&InputSource, &mut TiltInput, Option<&mut MotionNeutral>)>,
 ) {
+    if in_putt(&mini_game) {
+        for (_, mut input, _) in &mut players {
+            input.set_if_neq(TiltInput::default());
+        }
+        return;
+    }
     let first_gamepad = gamepads.iter().next().map(|(entity, _)| entity);
     for (source, mut input, neutral) in &mut players {
         if *source == InputSource::MotionSensor {
@@ -367,6 +383,49 @@ mod tests {
             .press(KeyCode::KeyW);
         app.update();
         assert_eq!(player_zero_tilt(&mut app), Vec2::Y);
+    }
+
+    #[test]
+    fn putt_ignores_tilt_and_motion() {
+        use crate::state::{AppState, MiniGame, StatePlugin};
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::state::app::StatesPlugin,
+            StatePlugin,
+            PlayerInputPlugin,
+        ))
+        .init_resource::<ButtonInput<KeyCode>>();
+        app.insert_resource(MotionReading {
+            gravity: Some(Vec3::NEG_Z),
+            available: true,
+            ..default()
+        });
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyW);
+        let mut play = |game: MiniGame, motion: MotionChoice| {
+            app.insert_resource(motion);
+            app.world_mut()
+                .resource_mut::<NextState<AppState>>()
+                .set(AppState::Playing);
+            app.world_mut()
+                .resource_mut::<NextState<MiniGame>>()
+                .set(game);
+            app.update();
+            app.update();
+            let player = player_zero(&mut app);
+            let source = *app.world().get::<InputSource>(player).unwrap();
+            (source, player_zero_tilt(&mut app))
+        };
+        let keys = InputSource::KeyboardMouse;
+        assert_eq!(play(MiniGame::Putt, MotionChoice::Off), (keys, Vec2::ZERO));
+        assert_eq!(play(MiniGame::Putt, MotionChoice::On), (keys, Vec2::ZERO));
+        assert_eq!(play(MiniGame::Original, MotionChoice::Off), (keys, Vec2::Y));
+        assert_eq!(
+            play(MiniGame::Original, MotionChoice::On).0,
+            InputSource::MotionSensor
+        );
     }
 
     #[test]

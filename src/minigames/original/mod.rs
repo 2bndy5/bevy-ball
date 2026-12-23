@@ -19,7 +19,8 @@ use crate::{
         Coin, CurrentLevel, FallZone, Goal, LevelBounds, LevelEntry, LevelRoot, LevelSet,
         LevelSets, despawn_level, spawn_level,
     },
-    menu::BackToMenu,
+    menu::{BackToMenu, wants_menu},
+    minigames::MiniGameKind,
     progress::{StarGoals, WinReport, level_key},
     save::Save,
     state::MiniGame,
@@ -161,7 +162,12 @@ fn start_run(
     mut commands: Commands,
 ) {
     let root = ready.scene_root_entity;
-    if !level_roots.contains(root) {
+    // Observers run whatever the state, so check it's one of our levels that loaded.
+    if !level_roots.contains(root)
+        || current
+            .as_ref()
+            .is_some_and(|current| current.mini_game != MiniGameKind::Original)
+    {
         return;
     }
     let Some((_, entry)) =
@@ -405,15 +411,6 @@ pub fn record_win_once(
     });
 }
 
-/// Esc, or gamepad Start/Select: the player wants out.
-fn wants_menu(keys: &Option<Res<ButtonInput<KeyCode>>>, gamepads: &Query<&Gamepad>) -> bool {
-    keys.as_ref()
-        .is_some_and(|keys| keys.just_pressed(KeyCode::Escape))
-        || gamepads.iter().any(|pad| {
-            pad.just_pressed(GamepadButton::Start) || pad.just_pressed(GamepadButton::Select)
-        })
-}
-
 /// During a run: Esc / Start / Select abandons it (nothing is recorded) and opens the menu.
 fn abandon_input(
     keys: Option<Res<ButtonInput<KeyCode>>>,
@@ -621,6 +618,26 @@ mod tests {
             .set(AppState::Playing);
         app.update();
         app
+    }
+
+    #[test]
+    fn putt_levels_start_no_run() {
+        let mut app = app_with_set(0);
+        app.insert_resource(crate::level::CurrentLevel {
+            mini_game: crate::minigames::MiniGameKind::Putt,
+            index: 0,
+        });
+        // The "original" set stands in for putt's: only the mini-game matters here.
+        let mut sets = app.world_mut().resource_mut::<crate::level::LevelSets>();
+        let set = sets.0[&crate::minigames::MiniGameKind::Original].clone();
+        sets.0.insert(crate::minigames::MiniGameKind::Putt, set);
+        let root = app.world_mut().spawn(LevelRoot).id();
+        app.world_mut().trigger(SceneCollidersReady {
+            scene_root_entity: root,
+            collider_entities: vec![],
+        });
+        app.update();
+        assert!(!app.world().contains_resource::<Run>());
     }
 
     #[test]

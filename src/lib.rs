@@ -29,7 +29,7 @@ use camera::CameraPlugin;
 use hud::HudPlugin;
 use input::PlayerInputPlugin;
 use level::LevelPlugin;
-use minigames::original::OriginalPlugin;
+use minigames::{original::OriginalPlugin, putt::PuttPlugin};
 use state::StatePlugin;
 use tilt::TiltPlugin;
 
@@ -253,6 +253,7 @@ impl Plugin for GamePlugin {
             BallPlugin,
             CameraPlugin,
             OriginalPlugin,
+            PuttPlugin,
             HudPlugin,
             ui::UiPlugin,
             menu::MenuPlugin,

@@ -14,16 +14,19 @@ pub enum MiniGameKind {
     /// The classic mode: tilt the level, collect coins, reach the goal in time.
     #[default]
     Original,
+    /// Aim and putt a ball into the hole in few strokes, taking turns.
+    Putt,
 }
 
 impl MiniGameKind {
     /// Every mini-game, in menu order.
-    pub const ALL: [MiniGameKind; 1] = [MiniGameKind::Original];
+    pub const ALL: [MiniGameKind; 2] = [MiniGameKind::Original, MiniGameKind::Putt];
 
     /// A short, stable name, used in asset paths (`levels/<key>/`) and saved stats.
     pub fn key(self) -> &'static str {
         match self {
             MiniGameKind::Original => "original",
+            MiniGameKind::Putt => "putt",
         }
     }
 
@@ -35,6 +38,7 @@ impl MiniGameKind {
     pub fn name(self) -> &'static str {
         match self {
             MiniGameKind::Original => "Original",
+            MiniGameKind::Putt => "Putt",
         }
     }
 
@@ -46,6 +50,11 @@ impl MiniGameKind {
                 "The goal opens once you've collected enough coins.",
                 "Don't fall off! Falling or running out of time means trying again.",
             ],
+            MiniGameKind::Putt => &[
+                "Putt your ball into the hole in as few strokes as you can.",
+                "Par is how many a good player needs.",
+                "Off the course? You go back to where you hit from, plus one stroke.",
+            ],
         }
     }
 
@@ -53,6 +62,7 @@ impl MiniGameKind {
     pub fn state(self) -> MiniGame {
         match self {
             MiniGameKind::Original => MiniGame::Original,
+            MiniGameKind::Putt => MiniGame::Putt,
         }
     }
 }

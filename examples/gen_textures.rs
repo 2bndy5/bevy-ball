@@ -32,6 +32,8 @@ fn main() {
         ("floor", bordered([206, 204, 196], [150, 148, 140])),
         ("wall", bordered([74, 112, 178], [52, 80, 132])),
         ("goal", checker([70, 190, 110], [235, 245, 235], 8)),
+        ("green", bordered([98, 168, 92], [84, 150, 80])),
+        ("cup", bordered([34, 38, 34], [22, 24, 22])),
         // Only seen in TrenchBroom: `trigger` faces are removed when a level loads.
         ("trigger", checker([200, 40, 200], [40, 10, 40], 16)),
     ];

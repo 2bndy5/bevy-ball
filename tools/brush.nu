@@ -114,3 +114,55 @@ export def map [entities: list] {
     let body = $entities | enumerate | each {|e| $"// entity ($e.index)\n($e.item)" }
     [$header ...$body] | str join "\n"
 }
+
+
+# An upright prism: a convex outline (a list of [x y] corners, in order round it) from `z0` up
+# to `z1`.
+export def prism [corners: list, z0: number, z1: number, texture: string] {
+    let n = $corners | length
+    let low = $corners | each {|c| [$c.0 $c.1 $z0] }
+    let high = $corners | each {|c| [$c.0 $c.1 $z1] }
+    let sides = 0..<$n | each {|i|
+        let j = ($i + 1) mod $n
+        [($low | get $i) ($low | get $j) ($high | get $i)]
+    }
+    brush-from ($low | append $high) [
+        [$low.0 $low.1 $low.2]
+        [$high.0 $high.1 $high.2]
+        ...$sides
+    ] $texture
+}
+
+# A putting green with a cup in it: the brushes of a floor slab from `min` to `max`, with an
+# eight-sided opening 48 units across around `centre` ([x y]). A 0.5 m ball is 32 across.
+#
+# Brushes can only be convex, so a hole can't be cut out of one: the floor is four slabs round a
+# square opening, with a corner piece in each corner to make it eight-sided.
+export def cup-floor [min: list, max: list, centre: list] {
+    let r = 24 # half the opening's width
+    let c = 10 # half the length of each side: r * tan(22.5 degrees), rounded
+    let x = $centre.0; let y = $centre.1
+    let z0 = $min.2; let z1 = $max.2
+    let corners = [[1 1] [1 -1] [-1 1] [-1 -1]] | each {|s|
+        prism [
+            [($x + $s.0 * $r) ($y + $s.1 * $c)]
+            [($x + $s.0 * $c) ($y + $s.1 * $r)]
+            [($x + $s.0 * $r) ($y + $s.1 * $r)]
+        ] $z0 $z1 green
+    }
+    [
+        (box $min [($x - $r) $max.1 $z1] green)
+        (box [($x + $r) $min.1 $z0] $max green)
+        (box [($x - $r) $min.1 $z0] [($x + $r) ($y - $r) $z1] green)
+        (box [($x - $r) ($y + $r) $z0] [($x + $r) $max.1 $z1] green)
+        (box [($x - $r) ($y - $r) $z0] [($x + $r) ($y + $r) ($z0 + 4)] cup)
+        ...$corners
+    ]
+}
+
+# The `hole` entity for a cup made by `cup-floor` in a floor from z -48 to 0. It starts 20 units
+# down, so a ball that's fast enough to cross the opening passes over without touching it.
+export def cup-hole [centre: list] {
+    let x = $centre.0; let y = $centre.1
+    entity hole {} [(box [($x - 24) ($y - 24) -44] [($x + 24) ($y + 24) -20] trigger)]
+}

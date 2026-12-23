@@ -142,12 +142,25 @@ fn check_tilt_level(map: &QuakeMap, rules: &TiltRules, context: &str) {
     }
 }
 
+/// What a putt hole needs: one cup, something to catch balls that leave, and a sensible par.
+fn check_putt_hole(map: &QuakeMap, par: u32, context: &str) {
+    let cups: Vec<usize> = map
+        .entities
+        .iter()
+        .filter(|e| classname(e) == "hole")
+        .map(|e| e.brushes.len())
+        .collect();
+    assert_eq!(cups, [1], "{context}: needs one hole, with one brush");
+    assert!(count(map, "fall_zone") > 0, "{context}: needs a fall_zone");
+    assert!((2..=6).contains(&par), "{context}: par {par}");
+}
+
 fn check_level(map: &QuakeMap, entry: &LevelEntry, context: &str) {
     assert_eq!(count(map, "worldspawn"), 1, "{context}: worldspawn");
     assert_eq!(count(map, "ball_start"), 1, "{context}: ball_start");
     match &entry.rules {
         LevelRules::Tilt(rules) => check_tilt_level(map, rules, context),
-        LevelRules::Putt { .. } => {}
+        LevelRules::Putt { par } => check_putt_hole(map, *par, context),
     }
 
     for (e, entity) in map.entities.iter().enumerate() {

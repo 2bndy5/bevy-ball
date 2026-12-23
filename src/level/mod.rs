@@ -19,7 +19,7 @@ pub mod entities;
 #[cfg(test)]
 mod validate;
 
-pub use entities::{BallStart, Coin, FallZone, Goal, Worldspawn};
+pub use entities::{BallStart, Coin, FallZone, Goal, Hole, Worldspawn};
 
 /// How many TrenchBroom map units make one metre (one Bevy unit).
 pub const MAP_UNITS_PER_METRE: f32 = 64.0;
@@ -231,6 +231,7 @@ impl Plugin for LevelPlugin {
         app.override_class::<Worldspawn>()
             .register_type::<BallStart>()
             .register_type::<Goal>()
+            .register_type::<Hole>()
             .register_type::<Coin>()
             .register_type::<FallZone>();
 
@@ -274,6 +275,20 @@ fn load_level_sets(asset_server: Res<AssetServer>, mut sets: ResMut<LevelSets>) 
     for kind in MiniGameKind::ALL {
         sets.0.insert(kind, asset_server.load(set_path(kind)));
     }
+}
+
+/// Which level `BEVY_BALL_DEV_LEVEL` means: `"3"` is level 3 of "original", `"putt/1"` the
+/// first putt hole.
+#[cfg(not(target_family = "wasm"))]
+fn dev_level(value: &str) -> Option<CurrentLevel> {
+    let (kind, number) = match value.split_once('/') {
+        Some((key, number)) => (MiniGameKind::from_key(key)?, number),
+        None => (MiniGameKind::Original, value),
+    };
+    Some(CurrentLevel {
+        mini_game: kind,
+        index: number.parse::<usize>().ok()?.saturating_sub(1),
+    })
 }
 
 /// Asset loading is asynchronous: `load` returns a handle at once and the file arrives later.
@@ -323,18 +338,14 @@ fn start_when_level_sets_load(
     {
         return;
     }
-    // For development, `BEVY_BALL_DEV_LEVEL=n` skips the menu and plays original level n
-    // (counting from 1).
+    // For development, `BEVY_BALL_DEV_LEVEL` skips the menu and plays a level (see
+    // `dev_level`).
     #[cfg(not(target_family = "wasm"))]
-    if let Some(n) = std::env::var("BEVY_BALL_DEV_LEVEL")
+    if let Some(level) = std::env::var("BEVY_BALL_DEV_LEVEL")
         .ok()
-        .and_then(|n| n.parse::<usize>().ok())
+        .and_then(|value| dev_level(&value))
     {
-        commands.insert_resource(CurrentLevel {
-            mini_game: MiniGameKind::Original,
-            index: n.saturating_sub(1),
-        });
-        next_state.set(AppState::Playing);
+        commands.trigger(crate::menu::PlayLevel(level));
         return;
     }
     crate::menu::open_menu(&save.0, &mut next_state, &mut next_screen);
@@ -486,6 +497,14 @@ mod tests {
     fn measure_level_ignores_non_level_scenes() {
         assert_eq!(measure(true), Some(LevelBounds { min_y: -0.5 }));
         assert_eq!(measure(false), None, "a non-level scene set LevelBounds");
+    }
+
+    #[test]
+    fn dev_level_names() {
+        let level = |mini_game, index| Some(CurrentLevel { mini_game, index });
+        assert_eq!(dev_level("3"), level(MiniGameKind::Original, 2));
+        assert_eq!(dev_level("putt/1"), level(MiniGameKind::Putt, 0));
+        assert_eq!(dev_level("chess/1"), None);
     }
 
     #[test]
