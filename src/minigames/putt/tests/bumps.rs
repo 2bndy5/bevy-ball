@@ -169,10 +169,78 @@ fn a_ball_knocked_off_goes_back_for_free() {
     assert_eq!(place_of(&mut app, 0), NEAR);
     assert_eq!(phase(&app), PuttPhase::Rolling, "Bo's ball is still going");
     assert_eq!(followed(&mut app), [1]);
-    // Off again in the same stroke: back to the last putt, still for free.
+    // Off again in the same stroke: the same.
+    go_off(&mut app, 0);
+    assert_eq!(strokes(&app), [1, 2]);
+    assert_eq!(place_of(&mut app, 0), NEAR);
+    // It clearly can't stay there: back to the last putt, still for free.
     go_off(&mut app, 0);
     assert_eq!(strokes(&app), [1, 2]);
     assert_eq!(place_of(&mut app, 0), TEE + Vec3::Y * BALL_RADIUS);
+}
+
+#[test]
+fn being_knocked_off_after_your_putt_has_stopped_is_free() {
+    let mut app = both_teed_off();
+    shoot(&mut app);
+    stop_with(&mut app, 1, NEARER, STILL);
+    assert_eq!(phase(&app), PuttPhase::Rolling, "Ana's is still going");
+    go_off(&mut app, 1);
+    assert_eq!(strokes(&app), [1, 2], "Bo's putt was over");
+    assert_eq!(place_of(&mut app, 1), NEARER);
+}
+
+/// Bo has putted past Ana on a shared device, so she's being handed it.
+fn handing_over_to_ana() -> App {
+    let mut app = on_devices(SHARED);
+    for (member, at) in [(0, NEAR), (1, FAR)] {
+        app.world_mut().trigger(TakeTurn);
+        app.update();
+        shoot(&mut app);
+        stop_all(&mut app, &[(member, at)]);
+    }
+    shoot(&mut app);
+    stop_all(&mut app, &[(1, NEARER)]);
+    assert_eq!((phase(&app), current(&app)), (PuttPhase::Handover, 0));
+    app
+}
+
+#[test]
+fn a_ball_dropping_in_during_the_handover_passes_the_turn_on() {
+    let mut app = handing_over_to_ana();
+    sink(&mut app, 0);
+    stop_all(&mut app, &[(1, NEARER)]);
+    assert_eq!((phase(&app), current(&app)), (PuttPhase::Handover, 1));
+    assert_eq!(members(&mut app), [1]);
+}
+
+#[test]
+fn the_last_ball_dropping_in_during_the_handover_ends_the_hole() {
+    let mut app = handing_over_to_ana();
+    sink(&mut app, 1);
+    wait(&mut app);
+    assert_eq!(phase(&app), PuttPhase::Handover, "still Ana's turn");
+    sink(&mut app, 0);
+    wait(&mut app);
+    assert_eq!(phase(&app), PuttPhase::Scorecard);
+}
+
+#[test]
+fn a_ball_dropping_in_just_as_its_turn_starts_passes_the_turn_on() {
+    let mut app = both_teed_off();
+    shoot(&mut app);
+    stop_with(&mut app, 1, NEARER, STILL);
+    let mut query = app.world_mut().query::<&mut Resting>();
+    for mut resting in query.iter_mut(app.world_mut()) {
+        *resting = STILL;
+    }
+    app.update();
+    // The turn has passed to Ana, but the new phase only starts next frame.
+    assert_eq!((phase(&app), current(&app)), (PuttPhase::Rolling, 0));
+    sink(&mut app, 0);
+    stop_all(&mut app, &[(1, NEARER)]);
+    assert_eq!((phase(&app), current(&app)), (PuttPhase::Aiming, 1));
+    assert_eq!(members(&mut app), [1]);
 }
 
 #[test]

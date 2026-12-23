@@ -169,6 +169,10 @@ impl Plugin for PuttPlugin {
                         .run_if(not(is_bumping)),
                     (
                         bumping::note_lies.run_if(not(in_state(PuttPhase::Rolling))),
+                        bumping::note_putt_over.run_if(in_state(PuttPhase::Rolling)),
+                        bumping::skip_finished.run_if(
+                            in_state(PuttPhase::Aiming).or_else(in_state(PuttPhase::Handover)),
+                        ),
                         bumping::tick_pause,
                         bumping::watch_balls.run_if(in_state(PuttPhase::Rolling)),
                     )

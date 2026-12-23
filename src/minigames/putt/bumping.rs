@@ -16,18 +16,22 @@ use super::{
 use crate::{
     ball::{BALL_RADIUS, BallSpawned},
     camera::OffCamera,
-    party::TurnOrder,
+    party::{Party, TurnOrder},
 };
 
 /// A ball that has been put back this often in one stroke counts as stopped, whatever it does.
 /// Otherwise a machine that won't leave it alone would hold up the turn for ever.
 const MAX_PUT_BACK: u8 = 2;
 
-/// Where a ball lay when the stroke began, and how often it's been put back since.
+/// Where a ball lay when the stroke began, and what has happened to it since.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
 pub struct Lie {
+    /// For the player whose putt it is, where the putt came to rest, once it has.
     pub at: Vec3,
+    /// How often it's been put back during this stroke.
     pub put_back: u8,
+    /// The putt that sent it off is over. Whatever moves it now, its player didn't.
+    pub putt_over: bool,
 }
 
 /// Time to read a message or enjoy a sunk ball before the next turn, in seconds.
@@ -47,6 +51,7 @@ pub(super) fn note_lies(mut balls: Query<(&Transform, &Resting, &mut Lie)>) {
             lie.set_if_neq(Lie {
                 at: at.translation,
                 put_back: 0,
+                putt_over: false,
             });
         }
     }
@@ -57,6 +62,40 @@ pub(super) fn begin_stroke(mut balls: Query<(&mut Resting, &mut Lie)>) {
     for (mut resting, mut lie) in &mut balls {
         *resting = Resting::default();
         lie.put_back = 0;
+        lie.putt_over = false;
+    }
+}
+
+/// While balls roll: notices the putted ball coming to rest. The others may roll on for a while,
+/// and what they or a machine do to it by then isn't its player's doing.
+pub(super) fn note_putt_over(
+    party: Option<Res<Party>>,
+    mut balls: Query<(&PuttBall, &Transform, &Resting, &mut Lie)>,
+) {
+    let Some(party) = party else { return };
+    for (ball, at, resting, mut lie) in &mut balls {
+        let stopped = resting.at_rest() && !resting.held;
+        if ball.member == party.current && stopped && !lie.putt_over {
+            lie.putt_over = true;
+            lie.at = at.translation;
+        }
+    }
+}
+
+/// While a player takes their turn: if their ball has dropped in without them, there's nothing
+/// left to putt. Watching the balls again gives the turn to whoever is next.
+///
+/// This looks every frame, rather than when the ball drops in, because that may happen in the very
+/// frame the turn passes to them, before the new phase has begun.
+pub(super) fn skip_finished(mut flow: Flow) {
+    if !matches!(*flow.next_phase, NextState::Unchanged) {
+        return;
+    }
+    let (Some(round), Some(party)) = (&flow.round, &flow.party) else {
+        return;
+    };
+    if round.0.finished(party.current) {
+        flow.next_phase.set(PuttPhase::Rolling);
     }
 }
 
@@ -265,7 +304,11 @@ impl Flow<'_, '_> {
 
     fn lay(&mut self, ball: Option<Entity>, at: Vec3, put_back: u8) {
         if let Some(ball) = ball {
-            self.commands.entity(ball).insert(Lie { at, put_back });
+            self.commands.entity(ball).insert(Lie {
+                at,
+                put_back,
+                putt_over: false,
+            });
         }
     }
 
@@ -283,8 +326,10 @@ impl Flow<'_, '_> {
         let Some(ball) = self.ball_of(member) else {
             return;
         };
-        let again = ball.lie.is_some_and(|lie| lie.put_back > 0);
-        let own_putt = current && rolling && !again && ball.pushed.is_none();
+        let putt_over = ball
+            .lie
+            .is_some_and(|lie| lie.putt_over || lie.put_back > 0);
+        let own_putt = current && rolling && !putt_over && ball.pushed.is_none();
         let entity = ball.entity;
         let Some(round) = &mut self.round else { return };
         if round.0.finished(member) {
@@ -311,8 +356,8 @@ impl Flow<'_, '_> {
     }
 
     /// Puts `member`'s ball back where it lay when the stroke began, or where it was last putted
-    /// from: if `to_last_putt`, or if it has been put back already (whatever took it from there
-    /// might do so again).
+    /// from: if `to_last_putt`, or if it has been put back so often that it clearly can't stay
+    /// where it lay.
     fn give_back(&mut self, member: usize, to_last_putt: bool, text: String) {
         let Some(ball) = self.ball_of(member) else {
             return;
@@ -321,8 +366,9 @@ impl Flow<'_, '_> {
         let lie = ball.lie.copied().unwrap_or(Lie {
             at: hit_from,
             put_back: 0,
+            putt_over: false,
         });
-        let to = if to_last_putt || lie.put_back > 0 {
+        let to = if to_last_putt || lie.put_back >= MAX_PUT_BACK {
             hit_from
         } else {
             lie.at
@@ -431,6 +477,7 @@ mod tests {
                     Lie {
                         at: tee,
                         put_back: 0,
+                        putt_over: false,
                     },
                     ball_bundle(BALL_RADIUS),
                     Transform::from_translation(tee),
