@@ -45,6 +45,9 @@ const ENJOY_SECS: f32 = 1.2;
 const CAMERA_DISTANCE: f32 = 5.5;
 const CAMERA_HEIGHT: f32 = 3.2;
 
+/// A ball that's suddenly this fast (m/s) while its player aims has been knocked away.
+const KNOCK_SPEED: f32 = 0.5;
+
 /// Where a round of putt is at.
 #[derive(SubStates, Default, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[source(MiniGame = MiniGame::Putt)]
@@ -520,7 +523,13 @@ fn on_shoot(shoot: On<Shoot>, phase: Option<Res<State<PuttPhase>>>, mut flow: Fl
 
 /// While they aim, a sail may still knock their ball away. The aim is off then, and
 /// [`watch_ball`] waits for the ball to stop again. It costs nothing.
+///
+/// Little nudges don't count: the arrow follows the ball, and in front of the windmill there'd be
+/// no time to aim between one sail and the next.
+#[allow(clippy::too_many_arguments)]
 fn notice_push(
+    phase: Res<State<PuttPhase>>,
+    mut lie: Local<Option<(Entity, Vec3)>>,
     party: Option<Res<Party>>,
     mut balls: Query<(Entity, &PuttBall, &Transform, &LinearVelocity, &mut Resting)>,
     mut aiming: ResMut<aim::Aiming>,
@@ -530,16 +539,24 @@ fn notice_push(
 ) {
     let Some(party) = party else { return };
     for (entity, ball, at, velocity, mut resting) in &mut balls {
+        if ball.member != party.current {
+            continue;
+        }
+        // Where it lay when they started aiming.
+        let from = match *lie {
+            Some((lying, from)) if lying == entity && !phase.is_changed() => from,
+            _ => at.translation,
+        };
+        *lie = Some((entity, from));
         // Not up and down: a ball that was just put down settles a little.
-        if ball.member != party.current || velocity.xz().length() < physics::STILL_SPEED {
+        let moved = (at.translation - from).xz().length();
+        if velocity.xz().length() < KNOCK_SPEED && moved < BALL_RADIUS {
             continue;
         }
         *resting = Resting::default();
         *aiming = default();
         *aim = default();
-        commands.entity(entity).insert(Pushed {
-            from: at.translation,
-        });
+        commands.entity(entity).insert(Pushed { from });
         commands.trigger(Announce("Your ball was pushed".into()));
         next_phase.set(PuttPhase::Rolling);
     }

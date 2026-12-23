@@ -634,10 +634,24 @@ fn a_ball_pushed_into_a_jam_goes_back_to_the_last_putt() {
 }
 
 #[test]
-fn trembling_does_not_drop_the_aim() {
+fn a_small_nudge_does_not_drop_the_aim() {
+    // In front of the windmill every passing sail may brush the ball. Losing the aim each time
+    // would leave no time to putt.
     let mut app = aiming_from_a_lie();
     let aim = app.world().resource::<aim::Aim>().0;
-    push(&mut app, 0.04);
-    assert_eq!(phase(&app), PuttPhase::Aiming);
-    assert_eq!(app.world().resource::<aim::Aim>().0, aim);
+    for _ in 0..5 {
+        push(&mut app, 0.3);
+        assert_eq!(phase(&app), PuttPhase::Aiming);
+        assert_eq!(app.world().resource::<aim::Aim>().0, aim);
+    }
+    // But many nudges can add up. If it falls then, it goes back to where it lay.
+    let mut balls_query = app.world_mut().query::<(&PuttBall, &mut Transform)>();
+    let (_, mut at) = balls_query.single_mut(app.world_mut()).unwrap();
+    at.translation = LIE + Vec3::X * (BALL_RADIUS + 0.01);
+    app.update();
+    app.update();
+    assert_eq!(phase(&app), PuttPhase::Rolling);
+    app.world_mut().trigger(OffCourse { member: 0 });
+    app.update();
+    assert_eq!(balls(&mut app), [(0, LIE, 0.0)]);
 }

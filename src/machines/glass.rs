@@ -5,7 +5,7 @@ use super::see_through;
 use crate::level::Glass;
 
 /// How see-through glass is: 0 is invisible, 1 is solid.
-const GLASS_ALPHA: f32 = 0.25;
+const GLASS_ALPHA: f32 = 0.15;
 
 /// A mesh that already has its glass material.
 #[derive(Component)]

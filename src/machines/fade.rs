@@ -11,7 +11,7 @@ use super::see_through;
 use crate::{ball::BALL_RADIUS, camera::PlayerCamera};
 
 /// How much of a machine still shows when it's in the way: 0 is nothing, 1 is all of it.
-const FADED_ALPHA: f32 = 0.25;
+const FADED_ALPHA: f32 = 0.1;
 /// How long fading out or back in takes, in seconds.
 const FADE_SECS: f32 = 0.3;
 const MAX_HITS: u32 = 16;
