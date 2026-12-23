@@ -6,7 +6,7 @@ hosting several mini-games in one app.
 - **Original**: tilt the level to roll your ball, collect coins to open the goal, and reach it
   before time runs out.
 - **Putt**: aim, putt, and sink the ball in as few strokes as you can. One to four players take
-  turns on a three-hole course.
+  turns on a four-hole course, the last with a water wheel driven by its river.
 - More mini-games are planned.
 
 Levels are made in [TrenchBroom] with bevy-ball's own entity types, and loaded with
@@ -36,7 +36,7 @@ quitting a run (Esc) records nothing.
 **Play the course** asks who's playing (up to four profiles) and, if gamepads are connected, who
 uses which: press a button on yours. Players without their own share one, and the game says when
 to pass it on. Everyone finishes the hole in turn, and the scorecard follows; whoever took the
-fewest strokes over the course wins. You can also practise any single hole alone.
+fewest strokes over the course wins. You can also practise the holes alone, one after another.
 
 - Each hole has a **par**. Stars: one for sinking it, one for par, one for beating par.
 - Leaving the course costs an extra stroke, and the ball goes back to where it was hit from.
@@ -128,6 +128,7 @@ Tasks (see `nurfile`):
 | `nur trenchbroom`          | Install bevy-ball's game config into TrenchBroom.        |
 | `nur levels`               | Regenerate the `.map` files made by `tools/levels/` scripts. |
 | `nur textures`             | Regenerate the level textures.                          |
+| `nur trials`               | Putt 540 balls at the water wheel: none may get stuck.  |
 | `nur models`               | Export `models/*.blend` to `assets/models/` (needs [Blender]). |
 
 On Linux, Bevy needs `libasound2-dev libudev-dev libwayland-dev` (or your distro's equivalents).

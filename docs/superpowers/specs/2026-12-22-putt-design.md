@@ -39,7 +39,8 @@ co-op puzzle mini-game will be simultaneous.
 Each part is playable, and gets its own plan and pull request.
 
 1. **Putting:** shots, the cup, par, scorecard, turns, saves, and three plain holes.
-2. **Machines:** the Blender pipeline, windmill, tunnels, river and wheel, and their holes.
+2. **Machines:** the Blender pipeline, windmill, tunnels, river and wheel, and their holes. Built in
+   steps: first the river, the wheel and their hole (2a), then the rest.
 3. **Bumping:** one stroke each with every ball on the course; the farthest from the cup goes next.
    This is the end goal **(owner)**, so parts 1 and 2 must not assume there's only one ball.
 
@@ -105,6 +106,7 @@ open lane went downstream. The real one must keep these:
 - The ball can get pinned between a paddle and the river bed. One of 540 shots over two rounds never
   came free, and one took 28 s instead of the usual 7. The bed or paddles need more clearance, and a
   divider must steer balls off the wheel's edge.
+  (Solved in 2a: the bed is deeper under the wheel's falling side. 900 of 900 shots lifted.)
 - Its shots stay as an automated check, so a new look can't quietly break the lift.
 
 ## How machines are made

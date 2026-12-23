@@ -15,6 +15,8 @@ use bevy::{
 };
 
 pub mod river;
+#[cfg(test)]
+mod trials;
 pub mod water_wheel;
 
 /// Objects in a model whose names start with this are physics shapes.

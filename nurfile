@@ -138,6 +138,12 @@ def "nur levels" [] {
 }
 
 
+# Putt 540 balls at the water wheel, headless: none may get stuck
+def "nur trials" [] {
+    run-cmd cargo test --lib every_shot -- --ignored --nocapture --test-threads=1
+}
+
+
 # Find Blender: $env.BLENDER, then the PATH, then the newest Windows install
 def find-blender [] {
     if ($env.BLENDER? | is-not-empty) {
