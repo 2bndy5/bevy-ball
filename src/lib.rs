@@ -127,7 +127,7 @@ pub fn run() {
             .add_systems(PreUpdate, dev::force_tilt.after(input::read_player_input));
     }
 
-    // For development: `BEVY_BALL_DEV_SCREEN=stats` (or `profiles`, `levels`) opens the menu
+    // For development: `BEVY_BALL_DEV_SCREEN=stats` (or `profiles`, `levels`, `party`) opens the menu
     // on that screen.
     #[cfg(not(target_family = "wasm"))]
     if let Some(screen) = std::env::var("BEVY_BALL_DEV_SCREEN")
@@ -188,6 +188,7 @@ mod dev {
         match value {
             "stats" => Some(MenuScreen::Stats),
             "profiles" => Some(MenuScreen::Profiles),
+            "party" => Some(MenuScreen::Party),
             "levels" => Some(MenuScreen::LevelSelect),
             _ => None,
         }

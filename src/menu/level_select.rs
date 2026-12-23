@@ -6,12 +6,13 @@ use super::{PlayLevel, ShowScreen, screen_root};
 use crate::{
     hud::format_time,
     input::{MotionChoice, MotionReading, motion_wanted},
-    level::{CurrentLevel, LevelRules, LevelSet, LevelSets, TiltRules},
+    level::{CurrentLevel, LevelEntry, LevelRules, LevelSet, LevelSets, TiltRules},
     minigames::MiniGameKind,
-    progress::level_key,
+    party::MAX_PLAYERS,
+    progress::{PuttHole, level_key},
     save::Save,
     state::MenuScreen,
-    ui::{ButtonRole, DefaultFocus, button, button_with, label},
+    ui::{ButtonRole, DefaultFocus, button, button_with, label, stars_text},
 };
 
 /// Tags a level button with the level it plays (so tests can find it).
@@ -118,6 +119,15 @@ fn goals_text(rules: &TiltRules, earned: [bool; 3]) -> String {
     )
 }
 
+/// A putt hole's par, and the profile's fewest strokes and stars.
+fn hole_text(par: u32, record: Option<&PuttHole>) -> String {
+    let best = record
+        .and_then(|record| record.fewest_strokes)
+        .map_or("-".to_string(), |strokes| strokes.to_string());
+    let stars = stars_text(record.map(|record| record.stars).unwrap_or_default());
+    format!("par {par}  best {best}  {stars}")
+}
+
 fn spawn(
     mut commands: Commands,
     save: Res<Save>,
@@ -152,6 +162,14 @@ fn spawn(
                 ..default()
             })
             .with_children(|grid| {
+                if kind == MiniGameKind::Putt {
+                    let pars: u32 = set.levels.iter().filter_map(LevelEntry::par).sum();
+                    let text = format!(
+                        "Play the course\n{} holes  par {pars}  1-{MAX_PLAYERS} players",
+                        set.levels.len()
+                    );
+                    grid.spawn((button(text, ShowScreen(MenuScreen::Party)), ButtonRole::Go));
+                }
                 for (index, entry) in set.levels.iter().enumerate() {
                     let level_record = save.0.levels.get(&level_key(kind, &entry.file));
                     let record = profile
@@ -160,7 +178,13 @@ fn spawn(
                     let earned = record.map_or([false; 3], |record| record.stars);
                     let detail = match &entry.rules {
                         LevelRules::Tilt(rules) => goals_text(rules, earned),
-                        LevelRules::Putt { par } => format!("par {par}"),
+                        LevelRules::Putt { par } => {
+                            let record = profile.as_ref().and_then(|profile| {
+                                let key = level_key(kind, &entry.file);
+                                save.0.putt.holes.get(&key)?.get(profile)
+                            });
+                            hole_text(*par, record)
+                        }
                     };
                     let level = CurrentLevel {
                         mini_game: kind,
@@ -214,6 +238,46 @@ mod tests {
     use bevy::ui_widgets::Activate;
 
     use super::*;
+
+    #[test]
+    fn putt_has_a_course_and_practice_holes() {
+        let mut app = super::super::tests::app_with_putt(&["Sam"]);
+        let key = level_key(MiniGameKind::Putt, "02_y.map");
+        app.world_mut()
+            .resource_mut::<Save>()
+            .0
+            .record_hole(&key, "Sam", 3, 3, true);
+        for screen in [MenuScreen::Stats, MenuScreen::LevelSelect] {
+            app.world_mut().trigger(ShowScreen(screen));
+            app.update();
+            app.update();
+        }
+        // Buttons with their text, in reading order within the putt group.
+        let tiles: Vec<(Entity, String)> = app
+            .world_mut()
+            .query::<(&ChildOf, &Text)>()
+            .iter(app.world())
+            .map(|(parent, text)| (parent.parent(), text.0.clone()))
+            .collect();
+        let find = |start: &str| {
+            tiles
+                .iter()
+                .find(|(_, text)| text.starts_with(start))
+                .unwrap_or_else(|| panic!("no {start} in {tiles:?}"))
+        };
+        assert!(find("X\n").1.ends_with("par 2  best -  [ ][ ][ ]"));
+        assert!(find("Y\n").1.ends_with("par 3  best 3  [*][*][ ]"));
+        let (course, text) = find("Play the course");
+        assert!(text.contains("2 holes  par 5"), "{text}");
+        let entity = *course;
+        app.world_mut().trigger(Activate { entity });
+        app.update();
+        app.update();
+        assert_eq!(
+            *app.world().resource::<State<MenuScreen>>().get(),
+            MenuScreen::Party
+        );
+    }
 
     #[test]
     fn goals_show_coins_and_finish_within_times() {

@@ -29,6 +29,8 @@ pub enum MenuScreen {
     Profiles,
     /// Stars, bests and top tens.
     Stats,
+    /// Pick who plays the putt course, and on which controllers.
+    Party,
 }
 
 /// Which mini-game is being played. Only exists while [`AppState::Playing`].
