@@ -19,7 +19,7 @@ pub mod entities;
 #[cfg(test)]
 mod validate;
 
-pub use entities::{BallStart, Coin, FallZone, Goal, Worldspawn};
+pub use entities::{BallStart, Coin, FallZone, Goal, Hole, Worldspawn};
 
 /// How many TrenchBroom map units make one metre (one Bevy unit).
 pub const MAP_UNITS_PER_METRE: f32 = 64.0;
@@ -41,12 +41,48 @@ pub struct LevelEntry {
     pub file: String,
     /// The level's name, shown in the menus and when it starts.
     pub title: String,
+    /// How this level is played; which variant depends on the mini-game.
+    pub rules: LevelRules,
+}
+
+/// A level's tuning. Each mini-game needs different numbers, and an enum makes the compiler
+/// check that code asking for a time limit really has a level with one. In `set.ron` it's
+/// written like the Rust value: `rules: Putt(par: 3)`.
+#[derive(Deserialize, Debug, Clone, PartialEq)]
+pub enum LevelRules {
+    /// "Original": tilt to the goal in time.
+    Tilt(TiltRules),
+    /// Putt: sink the ball in about `par` strokes.
+    Putt { par: u32 },
+}
+
+/// The rules of an "original" level.
+#[derive(Deserialize, Debug, Clone, Copy, PartialEq)]
+pub struct TiltRules {
     /// Seconds allowed to reach the goal.
     pub time_limit: f32,
     /// Coins needed before the goal opens.
     pub coins_required: u32,
     /// What earns each of the level's three stars.
     pub stars: StarGoals,
+}
+
+impl LevelEntry {
+    /// The rules, if this is an "original" level.
+    pub fn tilt(&self) -> Option<&TiltRules> {
+        match &self.rules {
+            LevelRules::Tilt(rules) => Some(rules),
+            LevelRules::Putt { .. } => None,
+        }
+    }
+
+    /// The par, if this is a putt hole.
+    pub fn par(&self) -> Option<u32> {
+        match self.rules {
+            LevelRules::Putt { par } => Some(par),
+            LevelRules::Tilt(_) => None,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -57,13 +93,15 @@ impl LevelEntry {
         Self {
             file: file.to_string(),
             title: display_name(file),
-            time_limit: 60.0,
-            coins_required: 0,
-            stars: StarGoals {
-                coins: 0,
-                time: 10.0,
-                time_hard: 50.0,
-            },
+            rules: LevelRules::Tilt(TiltRules {
+                time_limit: 60.0,
+                coins_required: 0,
+                stars: StarGoals {
+                    coins: 0,
+                    time: 10.0,
+                    time_hard: 50.0,
+                },
+            }),
         }
     }
 }
@@ -193,6 +231,7 @@ impl Plugin for LevelPlugin {
         app.override_class::<Worldspawn>()
             .register_type::<BallStart>()
             .register_type::<Goal>()
+            .register_type::<Hole>()
             .register_type::<Coin>()
             .register_type::<FallZone>();
 
@@ -236,6 +275,20 @@ fn load_level_sets(asset_server: Res<AssetServer>, mut sets: ResMut<LevelSets>) 
     for kind in MiniGameKind::ALL {
         sets.0.insert(kind, asset_server.load(set_path(kind)));
     }
+}
+
+/// Which level `BEVY_BALL_DEV_LEVEL` means: `"3"` is level 3 of "original", `"putt/1"` the
+/// first putt hole.
+#[cfg(not(target_family = "wasm"))]
+fn dev_level(value: &str) -> Option<CurrentLevel> {
+    let (kind, number) = match value.split_once('/') {
+        Some((key, number)) => (MiniGameKind::from_key(key)?, number),
+        None => (MiniGameKind::Original, value),
+    };
+    Some(CurrentLevel {
+        mini_game: kind,
+        index: number.parse::<usize>().ok()?.saturating_sub(1),
+    })
 }
 
 /// Asset loading is asynchronous: `load` returns a handle at once and the file arrives later.
@@ -285,18 +338,14 @@ fn start_when_level_sets_load(
     {
         return;
     }
-    // For development, `BEVY_BALL_DEV_LEVEL=n` skips the menu and plays original level n
-    // (counting from 1).
+    // For development, `BEVY_BALL_DEV_LEVEL` skips the menu and plays a level (see
+    // `dev_level`).
     #[cfg(not(target_family = "wasm"))]
-    if let Some(n) = std::env::var("BEVY_BALL_DEV_LEVEL")
+    if let Some(level) = std::env::var("BEVY_BALL_DEV_LEVEL")
         .ok()
-        .and_then(|n| n.parse::<usize>().ok())
+        .and_then(|value| dev_level(&value))
     {
-        commands.insert_resource(CurrentLevel {
-            mini_game: MiniGameKind::Original,
-            index: n.saturating_sub(1),
-        });
-        next_state.set(AppState::Playing);
+        commands.trigger(crate::menu::PlayLevel(level));
         return;
     }
     crate::menu::open_menu(&save.0, &mut next_state, &mut next_screen);
@@ -374,8 +423,8 @@ mod tests {
     use super::*;
 
     const BRIDGE: &str = r#"(levels: [
-        (file: "02_narrow_bridge.map", title: "Narrow Bridge", time_limit: 45.0,
-         coins_required: 2, stars: (coins: 3, time: 28.0, time_hard: 36.0)),
+        (file: "02_narrow_bridge.map", title: "Narrow Bridge", rules: Tilt((time_limit: 45.0,
+         coins_required: 2, stars: (coins: 3, time: 28.0, time_hard: 36.0)))),
     ])"#;
 
     #[test]
@@ -386,18 +435,35 @@ mod tests {
             vec![LevelEntry {
                 file: "02_narrow_bridge.map".into(),
                 title: "Narrow Bridge".into(),
-                time_limit: 45.0,
-                coins_required: 2,
-                stars: StarGoals {
-                    coins: 3,
-                    time: 28.0,
-                    time_hard: 36.0,
-                },
+                rules: LevelRules::Tilt(TiltRules {
+                    time_limit: 45.0,
+                    coins_required: 2,
+                    stars: StarGoals {
+                        coins: 3,
+                        time: 28.0,
+                        time_hard: 36.0,
+                    },
+                }),
             }]
         );
         // A missing goal must not quietly read as 0 (which would hand out the star).
         let missing = BRIDGE.replace(", time_hard: 36.0", "");
         assert!(ron::from_str::<LevelSet>(&missing).is_err());
+    }
+
+    #[test]
+    fn each_mini_game_has_its_own_rules() {
+        let set: LevelSet = ron::from_str(
+            r#"(levels: [
+                (file: "a.map", title: "A", rules: Tilt((time_limit: 60.0, coins_required: 2,
+                    stars: (coins: 3, time: 48.0, time_hard: 53.0)))),
+                (file: "b.map", title: "B", rules: Putt(par: 3)),
+            ])"#,
+        )
+        .unwrap();
+        assert_eq!(set.levels[0].tilt().unwrap().coins_required, 2);
+        assert_eq!((set.levels[0].par(), set.levels[1].par()), (None, Some(3)));
+        assert!(set.levels[1].tilt().is_none());
     }
 
     #[test]
@@ -431,6 +497,14 @@ mod tests {
     fn measure_level_ignores_non_level_scenes() {
         assert_eq!(measure(true), Some(LevelBounds { min_y: -0.5 }));
         assert_eq!(measure(false), None, "a non-level scene set LevelBounds");
+    }
+
+    #[test]
+    fn dev_level_names() {
+        let level = |mini_game, index| Some(CurrentLevel { mini_game, index });
+        assert_eq!(dev_level("3"), level(MiniGameKind::Original, 2));
+        assert_eq!(dev_level("putt/1"), level(MiniGameKind::Putt, 0));
+        assert_eq!(dev_level("chess/1"), None);
     }
 
     #[test]

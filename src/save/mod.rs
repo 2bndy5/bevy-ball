@@ -130,6 +130,16 @@ mod tests {
     }
 
     #[test]
+    fn saves_from_before_putt_still_load() {
+        let mut data = SaveData::default();
+        data.add_profile("Sam").unwrap();
+        let text = to_ron(&data);
+        let start = text.find("    putt: (").expect("putt is saved");
+        let old = format!("{})", &text[..start]);
+        assert_eq!(parse(&old), Ok(data));
+    }
+
+    #[test]
     fn saves_with_a_time_limit_still_load() {
         // Saves from the previous build kept each level's time limit in its record; it now
         // comes from the level set, and the extra field is ignored.

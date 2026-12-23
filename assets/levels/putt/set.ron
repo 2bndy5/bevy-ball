@@ -1,0 +1,9 @@
+// The putt course, in play order. Each hole's `par` is the strokes a good player needs: sinking
+// the ball earns a star, making par a second, and beating par the third.
+(
+    levels: [
+        (file: "01_straight.map", title: "Straight Putt", rules: Putt(par: 2)),
+        (file: "02_dogleg.map", title: "Dogleg", rules: Putt(par: 3)),
+        (file: "03_hill.map", title: "Over the Hill", rules: Putt(par: 3)),
+    ],
+)

@@ -7,6 +7,7 @@
 use bevy::prelude::*;
 
 pub mod level_select;
+pub mod party;
 pub mod profiles;
 pub mod stats;
 
@@ -14,7 +15,7 @@ use crate::{
     level::CurrentLevel,
     progress::SaveData,
     save::Save,
-    state::{AppState, MenuScreen},
+    state::{AppState, MenuScreen, MiniGame},
 };
 
 /// Play a level: sets [`CurrentLevel`] and starts playing.
@@ -45,6 +46,7 @@ impl Plugin for MenuPlugin {
             .add_systems(OnEnter(AppState::Menu), spawn_camera(AppState::Menu))
             .add_systems(Update, menu_back.run_if(in_state(AppState::Menu)));
         level_select::build(app);
+        party::build(app);
         profiles::build(app);
         stats::build(app);
     }
@@ -81,9 +83,25 @@ pub fn open_menu(
     });
 }
 
-fn play_level(play: On<PlayLevel>, mut commands: Commands, mut next: ResMut<NextState<AppState>>) {
+fn play_level(
+    play: On<PlayLevel>,
+    mut commands: Commands,
+    mut next: ResMut<NextState<AppState>>,
+    mut mini_game: ResMut<NextState<MiniGame>>,
+) {
     commands.insert_resource(play.0);
     next.set(AppState::Playing);
+    // Like the menu's screen in `open_menu`: `MiniGame` starts on this value.
+    mini_game.set(play.0.mini_game.state());
+}
+
+/// Esc, or gamepad Start/Select: a player wants out of the game and into the menu.
+pub fn wants_menu(keys: &Option<Res<ButtonInput<KeyCode>>>, gamepads: &Query<&Gamepad>) -> bool {
+    keys.as_ref()
+        .is_some_and(|keys| keys.just_pressed(KeyCode::Escape))
+        || gamepads.iter().any(|pad| {
+            pad.just_pressed(GamepadButton::Start) || pad.just_pressed(GamepadButton::Select)
+        })
 }
 
 fn back_to_menu(
@@ -151,7 +169,7 @@ pub fn screen_root(screen: MenuScreen) -> impl Bundle {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use bevy::state::app::StatesPlugin;
 
     use super::*;
@@ -211,6 +229,51 @@ mod tests {
         app.update();
         app.update();
         app
+    }
+
+    /// [`app_with_levels`] plus a two-hole putt course (pars 2 and 3), on level select.
+    pub(super) fn app_with_putt(profiles: &[&str]) -> App {
+        use crate::level::{LevelEntry, LevelRules, LevelSet, LevelSets};
+        let mut app = app_with_levels(&["a.map"], profiles);
+        let hole = |file: &str, par| LevelEntry {
+            rules: LevelRules::Putt { par },
+            ..LevelEntry::test(file)
+        };
+        let set = app
+            .world_mut()
+            .resource_mut::<Assets<LevelSet>>()
+            .add(LevelSet {
+                levels: vec![hole("01_x.map", 2), hole("02_y.map", 3)],
+            });
+        app.world_mut()
+            .resource_mut::<LevelSets>()
+            .0
+            .insert(MiniGameKind::Putt, set);
+        // Away and back, to build the screen again.
+        for screen in [MenuScreen::Stats, MenuScreen::LevelSelect] {
+            app.world_mut().trigger(ShowScreen(screen));
+            app.update();
+            app.update();
+        }
+        app
+    }
+
+    #[test]
+    fn playing_a_level_starts_its_mini_game() {
+        let mut app = app_with_levels(&["a.map"], &["Sam"]);
+        for kind in [MiniGameKind::Putt, MiniGameKind::Original] {
+            app.world_mut().trigger(PlayLevel(CurrentLevel {
+                mini_game: kind,
+                index: 0,
+            }));
+            app.update();
+            assert_eq!(
+                *app.world().resource::<State<MiniGame>>().get(),
+                kind.state()
+            );
+            app.world_mut().trigger(BackToMenu);
+            app.update();
+        }
     }
 
     #[test]

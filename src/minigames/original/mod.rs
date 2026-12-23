@@ -19,7 +19,8 @@ use crate::{
         Coin, CurrentLevel, FallZone, Goal, LevelBounds, LevelEntry, LevelRoot, LevelSet,
         LevelSets, despawn_level, spawn_level,
     },
-    menu::BackToMenu,
+    menu::{BackToMenu, wants_menu},
+    minigames::MiniGameKind,
     progress::{StarGoals, WinReport, level_key},
     save::Save,
     state::MiniGame,
@@ -137,9 +138,13 @@ impl Plugin for OriginalPlugin {
 
 /// Starts an attempt at `entry`: the clock, the coins it needs, its title and star goals.
 fn start_attempt(commands: &mut Commands, entry: &LevelEntry) {
-    commands.insert_resource(Run(RunState::new(entry.time_limit, entry.coins_required)));
+    let Some(rules) = entry.tilt() else {
+        error!("{} isn't an \"original\" level", entry.file);
+        return;
+    };
+    commands.insert_resource(Run(RunState::new(rules.time_limit, rules.coins_required)));
     commands.insert_resource(LevelTitle(entry.title.clone()));
-    commands.insert_resource(LevelGoals(entry.stars));
+    commands.insert_resource(LevelGoals(rules.stars));
 }
 
 /// When a level is ready, start an attempt with its settings from the level set, and put a
@@ -157,7 +162,12 @@ fn start_run(
     mut commands: Commands,
 ) {
     let root = ready.scene_root_entity;
-    if !level_roots.contains(root) {
+    // Observers run whatever the state, so check it's one of our levels that loaded.
+    if !level_roots.contains(root)
+        || current
+            .as_ref()
+            .is_some_and(|current| current.mini_game != MiniGameKind::Original)
+    {
         return;
     }
     let Some((_, entry)) =
@@ -401,15 +411,6 @@ pub fn record_win_once(
     });
 }
 
-/// Esc, or gamepad Start/Select: the player wants out.
-fn wants_menu(keys: &Option<Res<ButtonInput<KeyCode>>>, gamepads: &Query<&Gamepad>) -> bool {
-    keys.as_ref()
-        .is_some_and(|keys| keys.just_pressed(KeyCode::Escape))
-        || gamepads.iter().any(|pad| {
-            pad.just_pressed(GamepadButton::Start) || pad.just_pressed(GamepadButton::Select)
-        })
-}
-
 /// During a run: Esc / Start / Select abandons it (nothing is recorded) and opens the menu.
 fn abandon_input(
     keys: Option<Res<ButtonInput<KeyCode>>>,
@@ -551,7 +552,7 @@ mod tests {
     use crate::{
         ball::Ball,
         input::CalibrationCountdown,
-        level::{Coin, Goal},
+        level::{Coin, Goal, LevelRules, TiltRules},
         progress::StarGoals,
         save::Save,
         state::{AppState, StatePlugin},
@@ -617,6 +618,26 @@ mod tests {
             .set(AppState::Playing);
         app.update();
         app
+    }
+
+    #[test]
+    fn putt_levels_start_no_run() {
+        let mut app = app_with_set(0);
+        app.insert_resource(crate::level::CurrentLevel {
+            mini_game: crate::minigames::MiniGameKind::Putt,
+            index: 0,
+        });
+        // The "original" set stands in for putt's: only the mini-game matters here.
+        let mut sets = app.world_mut().resource_mut::<crate::level::LevelSets>();
+        let set = sets.0[&crate::minigames::MiniGameKind::Original].clone();
+        sets.0.insert(crate::minigames::MiniGameKind::Putt, set);
+        let root = app.world_mut().spawn(LevelRoot).id();
+        app.world_mut().trigger(SceneCollidersReady {
+            scene_root_entity: root,
+            collider_entities: vec![],
+        });
+        app.update();
+        assert!(!app.world().contains_resource::<Run>());
     }
 
     #[test]
@@ -717,16 +738,19 @@ mod tests {
 
     #[test]
     fn a_run_starts_with_the_sets_settings() {
+        let stars = StarGoals {
+            coins: 3,
+            time: 28.0,
+            time_hard: 36.0,
+        };
         let entry = LevelEntry {
             file: "b.map".into(),
             title: "Bee".into(),
-            time_limit: 45.0,
-            coins_required: 2,
-            stars: StarGoals {
-                coins: 3,
-                time: 28.0,
-                time_hard: 36.0,
-            },
+            rules: LevelRules::Tilt(TiltRules {
+                time_limit: 45.0,
+                coins_required: 2,
+                stars,
+            }),
         };
         let mut world = World::new();
         start_attempt(&mut world.commands(), &entry);
@@ -734,7 +758,7 @@ mod tests {
         let run = &world.resource::<Run>().0;
         assert_eq!((run.time_limit, run.time_left), (45.0, 45.0));
         assert_eq!(run.coins_required, 2);
-        assert_eq!(world.resource::<LevelGoals>().0, entry.stars);
+        assert_eq!(world.resource::<LevelGoals>().0, stars);
         assert_eq!(world.resource::<LevelTitle>().0, "Bee");
     }
 

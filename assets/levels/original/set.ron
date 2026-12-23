@@ -8,30 +8,38 @@
         (
             file: "01_first_roll.map",
             title: "First Roll",
-            time_limit: 60.0,
-            coins_required: 2,
-            stars: (coins: 3, time: 48.0, time_hard: 53.0),
+            rules: Tilt((
+                time_limit: 60.0,
+                coins_required: 2,
+                stars: (coins: 3, time: 48.0, time_hard: 53.0),
+            )),
         ),
         (
             file: "02_narrow_bridge.map",
             title: "Narrow Bridge",
-            time_limit: 45.0,
-            coins_required: 2,
-            stars: (coins: 3, time: 28.0, time_hard: 36.0),
+            rules: Tilt((
+                time_limit: 45.0,
+                coins_required: 2,
+                stars: (coins: 3, time: 28.0, time_hard: 36.0),
+            )),
         ),
         (
             file: "03_ramp_up.map",
             title: "Ramp Up",
-            time_limit: 60.0,
-            coins_required: 3,
-            stars: (coins: 4, time: 35.0, time_hard: 46.0),
+            rules: Tilt((
+                time_limit: 60.0,
+                coins_required: 3,
+                stars: (coins: 4, time: 35.0, time_hard: 46.0),
+            )),
         ),
         (
             file: "04_corner.map",
             title: "Corner",
-            time_limit: 60.0,
-            coins_required: 3,
-            stars: (coins: 4, time: 29.0, time_hard: 43.0),
+            rules: Tilt((
+                time_limit: 60.0,
+                coins_required: 3,
+                stars: (coins: 4, time: 29.0, time_hard: 43.0),
+            )),
         ),
     ],
 )

@@ -5,7 +5,8 @@ use bevy_trenchbroom::physics::SceneCollidersReady;
 
 use crate::{
     input::Player,
-    level::{BallStart, LevelRoot},
+    level::{BallStart, CurrentLevel, LevelRoot},
+    minigames::MiniGameKind,
 };
 
 /// The ball's radius in metres.
@@ -65,7 +66,15 @@ const SEAM_TOLERANCE: f32 = 0.02;
 /// Edge contacts tilted further than this (radians) from the floor are real edges, not seams.
 const SEAM_MAX_TILT: f32 = std::f32::consts::FRAC_PI_3;
 
-/// Smooths the seams between a level's blocks for rolling balls.
+/// How much of its speed a ball keeps when it bounces off a wall (0 to 1), instead of what its
+/// `Restitution` says. Floors and edges keep that, so a lively ball doesn't hop about on them.
+#[derive(Component, Debug, Clone, Copy)]
+pub struct WallBounce(pub f32);
+
+/// Contacts whose normal points less upwards or downwards than this are with walls.
+const WALL_MAX_NORMAL_Y: f32 = 0.3;
+
+/// Smooths the seams between a level's blocks for rolling balls, and applies [`WallBounce`].
 ///
 /// A level's floor is many convex blocks (one per TrenchBroom brush) joined into one compound
 /// collider. Where two blocks meet flush, a rolling ball touches the *edge* of the next block a
@@ -85,13 +94,21 @@ const SEAM_MAX_TILT: f32 = std::f32::consts::FRAC_PI_3;
 /// with no face beside it (rolling off a real drop).
 #[derive(SystemParam)]
 pub struct BallContactHooks<'w, 's> {
-    balls: Query<'w, 's, (), With<Ball>>,
+    balls: Query<'w, 's, Option<&'static WallBounce>, With<Ball>>,
 }
 
 impl CollisionHooks for BallContactHooks<'_, '_> {
     fn modify_contacts(&self, contacts: &mut ContactPair, _commands: &mut Commands) -> bool {
-        if self.balls.contains(contacts.collider1) || self.balls.contains(contacts.collider2) {
+        let ball = self.balls.get(contacts.collider1);
+        if let Ok(bounce) = ball.or_else(|_| self.balls.get(contacts.collider2)) {
             smooth_seams(&mut contacts.manifolds);
+            if let Some(bounce) = bounce {
+                for manifold in &mut contacts.manifolds {
+                    if manifold.normal.y.abs() < WALL_MAX_NORMAL_Y {
+                        manifold.restitution = bounce.0;
+                    }
+                }
+            }
         }
         // `false` would drop the contacts altogether; we only adjust them.
         true
@@ -203,11 +220,27 @@ fn dress_ball(add: On<Add<Ball>>, assets: Option<Res<BallAssets>>, mut commands:
     ));
 }
 
+/// Where a ball starts in the level under `root`: its centre, resting on the `ball_start`, and
+/// the start's facing as a yaw angle about +Y (0 = looking along -Z).
+pub fn ball_start(
+    root: Entity,
+    children: &Query<&Children>,
+    starts: &Query<&GlobalTransform, With<BallStart>>,
+) -> Option<(Vec3, f32)> {
+    let start = children
+        .iter_descendants(root)
+        .find_map(|entity| starts.get(entity).ok())?;
+    let (_, rotation, translation) = start.to_scale_rotation_translation();
+    let yaw = rotation.to_euler(EulerRot::YXZ).0;
+    Some((translation + Vec3::Y * BALL_RADIUS, yaw))
+}
+
 /// When a level's colliders are ready, put a fresh ball for every player at its `ball_start`.
 ///
 /// We wait for [`SceneCollidersReady`] (not just for the scene to spawn) because the level's
 /// colliders are built a few frames after its meshes; a ball spawned earlier would fall through
 /// the floor.
+#[allow(clippy::too_many_arguments)]
 fn spawn_balls(
     ready: On<SceneCollidersReady>,
     level_roots: Query<(), With<LevelRoot>>,
@@ -215,22 +248,19 @@ fn spawn_balls(
     starts: Query<&GlobalTransform, With<BallStart>>,
     players: Query<Entity, With<Player>>,
     old_balls: Query<Entity, With<Ball>>,
+    current: Option<Res<CurrentLevel>>,
     mut commands: Commands,
 ) {
     let root = ready.scene_root_entity;
-    if !level_roots.contains(root) {
+    // Putt places its own balls, one turn at a time.
+    let putt = current.is_some_and(|current| current.mini_game == MiniGameKind::Putt);
+    if putt || !level_roots.contains(root) {
         return;
     }
-    let Some(start) = children
-        .iter_descendants(root)
-        .find_map(|entity| starts.get(entity).ok())
-    else {
+    let Some((position, yaw)) = ball_start(root, &children, &starts) else {
         error!("Level has no ball_start");
         return;
     };
-    let (_, rotation, translation) = start.to_scale_rotation_translation();
-    // The start's facing, as a yaw angle about +Y (0 = looking along -Z).
-    let yaw = rotation.to_euler(EulerRot::YXZ).0;
 
     for ball in &old_balls {
         commands.entity(ball).despawn();
@@ -241,7 +271,7 @@ fn spawn_balls(
                 Name::new("Ball"),
                 Ball { player },
                 ball_bundle(BALL_RADIUS),
-                Transform::from_translation(translation + Vec3::Y * BALL_RADIUS),
+                Transform::from_translation(position),
             ))
             .id();
         commands.trigger(BallSpawned { ball, player, yaw });
@@ -249,7 +279,7 @@ fn spawn_balls(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::time::Duration;
 
     use bevy::time::TimeUpdateStrategy;
@@ -263,7 +293,7 @@ mod tests {
     };
 
     /// A headless app with real physics, stepping 1/60 s per update.
-    fn physics_app() -> App {
+    pub(crate) fn physics_app() -> App {
         let mut app = App::new();
         app.add_plugins((
             MinimalPlugins,
@@ -311,6 +341,28 @@ mod tests {
     fn ball_translation(app: &mut App) -> Vec3 {
         let mut balls = app.world_mut().query_filtered::<&Transform, With<Ball>>();
         balls.single(app.world()).expect("one ball").translation
+    }
+
+    #[test]
+    fn putt_levels_spawn_no_ball_by_themselves() {
+        for (mini_game, balls) in [(MiniGameKind::Putt, 0), (MiniGameKind::Original, 1)] {
+            let mut world = World::new();
+            world.add_observer(spawn_balls);
+            world.insert_resource(CurrentLevel {
+                mini_game,
+                index: 0,
+            });
+            world.spawn(Player { index: 0 });
+            let root = world.spawn(LevelRoot).id();
+            world.spawn((BallStart, GlobalTransform::default(), ChildOf(root)));
+            world.trigger(SceneCollidersReady {
+                scene_root_entity: root,
+                collider_entities: vec![],
+            });
+            world.flush();
+            let mut query = world.query::<&Ball>();
+            assert_eq!(query.iter(&world).count(), balls, "{mini_game:?}");
+        }
     }
 
     #[test]

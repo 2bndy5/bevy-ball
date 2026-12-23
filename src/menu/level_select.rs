@@ -6,12 +6,13 @@ use super::{PlayLevel, ShowScreen, screen_root};
 use crate::{
     hud::format_time,
     input::{MotionChoice, MotionReading, motion_wanted},
-    level::{CurrentLevel, LevelEntry, LevelSet, LevelSets},
+    level::{CurrentLevel, LevelEntry, LevelRules, LevelSet, LevelSets, TiltRules},
     minigames::MiniGameKind,
-    progress::level_key,
+    party::MAX_PLAYERS,
+    progress::{PuttHole, level_key},
     save::Save,
     state::MenuScreen,
-    ui::{ButtonRole, DefaultFocus, button, button_with, label},
+    ui::{ButtonRole, DefaultFocus, button, button_with, label, stars_text},
 };
 
 /// Tags a level button with the level it plays (so tests can find it).
@@ -101,21 +102,36 @@ fn toggle_motion(
 /// A level's three star goals for its tile, each marked if earned, e.g.
 /// `[*] 3 coins  [*] in 17 s  [ ] in 9 s`. Goals are kept as seconds *left*; the tile shows
 /// the time to finish within, to match the times taken shown everywhere else.
-fn goals_text(entry: &LevelEntry, earned: [bool; 3]) -> String {
+fn goals_text(rules: &TiltRules, earned: [bool; 3]) -> String {
     let mark = |i: usize| if earned[i] { "[*]" } else { "[ ]" };
     let within = |left: f32| {
-        let time = format_time(entry.time_limit - left);
+        let time = format_time(rules.time_limit - left);
         time.strip_suffix(".0").map(str::to_string).unwrap_or(time)
     };
     format!(
         "{} {} coins  {} in {} s  {} in {} s",
         mark(0),
-        entry.stars.coins,
+        rules.stars.coins,
         mark(1),
-        within(entry.stars.time),
+        within(rules.stars.time),
         mark(2),
-        within(entry.stars.time_hard),
+        within(rules.stars.time_hard),
     )
+}
+
+/// A level button. Its text is smaller than other buttons', so that all the levels fit on a
+/// short screen with the buttons below them.
+fn tile(text: String, event: impl Event<Trigger<'static>: Default> + Copy) -> impl Bundle {
+    button_with(label(text, 20.0), event)
+}
+
+/// A putt hole's par, and the profile's fewest strokes and stars.
+fn hole_text(par: u32, record: Option<&PuttHole>) -> String {
+    let best = record
+        .and_then(|record| record.fewest_strokes)
+        .map_or("-".to_string(), |strokes| strokes.to_string());
+    let stars = stars_text(record.map(|record| record.stars).unwrap_or_default());
+    format!("par {par}  best {best}  {stars}")
 }
 
 fn spawn(
@@ -148,28 +164,45 @@ fn spawn(
                 justify_content: JustifyContent::Center,
                 column_gap: px(12),
                 row_gap: px(12),
-                max_width: px(960),
+                max_width: px(1240),
                 ..default()
             })
             .with_children(|grid| {
+                if kind == MiniGameKind::Putt {
+                    let pars: u32 = set.levels.iter().filter_map(LevelEntry::par).sum();
+                    let text = format!(
+                        "Play the course\n{} holes  par {pars}  1-{MAX_PLAYERS} players",
+                        set.levels.len()
+                    );
+                    grid.spawn((tile(text, ShowScreen(MenuScreen::Party)), ButtonRole::Go));
+                }
                 for (index, entry) in set.levels.iter().enumerate() {
                     let level_record = save.0.levels.get(&level_key(kind, &entry.file));
                     let record = profile
                         .as_ref()
                         .and_then(|profile| level_record?.per_profile.get(profile));
                     let earned = record.map_or([false; 3], |record| record.stars);
-                    let detail = goals_text(entry, earned);
+                    let detail = match &entry.rules {
+                        LevelRules::Tilt(rules) => goals_text(rules, earned),
+                        LevelRules::Putt { par } => {
+                            let record = profile.as_ref().and_then(|profile| {
+                                let key = level_key(kind, &entry.file);
+                                save.0.putt.holes.get(&key)?.get(profile)
+                            });
+                            hole_text(*par, record)
+                        }
+                    };
                     let level = CurrentLevel {
                         mini_game: kind,
                         index,
                     };
-                    let mut button = grid.spawn((
-                        button(format!("{}\n{detail}", entry.title), PlayLevel(level)),
+                    let mut spawned = grid.spawn((
+                        tile(format!("{}\n{detail}", entry.title), PlayLevel(level)),
                         LevelButton(level),
                     ));
                     if first {
                         // Focus starts on the first level.
-                        button.insert(DefaultFocus);
+                        spawned.insert(DefaultFocus);
                         first = false;
                     }
                 }
@@ -213,27 +246,67 @@ mod tests {
     use super::*;
 
     #[test]
+    fn putt_has_a_course_and_practice_holes() {
+        let mut app = super::super::tests::app_with_putt(&["Sam"]);
+        let key = level_key(MiniGameKind::Putt, "02_y.map");
+        app.world_mut()
+            .resource_mut::<Save>()
+            .0
+            .record_hole(&key, "Sam", 3, 3, true);
+        for screen in [MenuScreen::Stats, MenuScreen::LevelSelect] {
+            app.world_mut().trigger(ShowScreen(screen));
+            app.update();
+            app.update();
+        }
+        // Buttons with their text, in reading order within the putt group.
+        let tiles: Vec<(Entity, String)> = app
+            .world_mut()
+            .query::<(&ChildOf, &Text)>()
+            .iter(app.world())
+            .map(|(parent, text)| (parent.parent(), text.0.clone()))
+            .collect();
+        let find = |start: &str| {
+            tiles
+                .iter()
+                .find(|(_, text)| text.starts_with(start))
+                .unwrap_or_else(|| panic!("no {start} in {tiles:?}"))
+        };
+        assert!(find("X\n").1.ends_with("par 2  best -  [ ][ ][ ]"));
+        assert!(find("Y\n").1.ends_with("par 3  best 3  [*][*][ ]"));
+        let (course, text) = find("Play the course");
+        assert!(text.contains("2 holes  par 5"), "{text}");
+        let entity = *course;
+        app.world_mut().trigger(Activate { entity });
+        app.update();
+        app.update();
+        assert_eq!(
+            *app.world().resource::<State<MenuScreen>>().get(),
+            MenuScreen::Party
+        );
+    }
+
+    #[test]
     fn goals_show_coins_and_finish_within_times() {
-        let entry = LevelEntry {
+        let rules = TiltRules {
             stars: crate::progress::StarGoals {
                 coins: 3,
                 time: 28.0,
                 time_hard: 36.0,
             },
             time_limit: 45.0,
-            ..LevelEntry::test("b.map")
+            coins_required: 2,
         };
         assert_eq!(
-            goals_text(&entry, [true, true, false]),
+            goals_text(&rules, [true, true, false]),
             "[*] 3 coins  [*] in 17 s  [ ] in 9 s"
         );
-        assert!(goals_text(&entry, [false; 3]).starts_with("[ ] 3 coins"));
+        assert!(goals_text(&rules, [false; 3]).starts_with("[ ] 3 coins"));
         // Halves keep their decimal.
-        let entry = LevelEntry {
+        let rules = TiltRules {
             time_limit: 45.5,
-            ..entry
+            ..rules
         };
-        assert!(goals_text(&entry, [false; 3]).contains("in 17.5 s"));
+        assert!(goals_text(&rules, [false; 3]).contains("in 17.5 s"));
     }
     use crate::{level::CurrentLevel, state::AppState};
 

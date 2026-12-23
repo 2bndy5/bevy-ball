@@ -16,6 +16,7 @@ pub mod level;
 pub mod menu;
 pub mod minigames;
 pub mod motion;
+pub mod party;
 pub mod progress;
 pub mod save;
 pub mod state;
@@ -28,7 +29,7 @@ use camera::CameraPlugin;
 use hud::HudPlugin;
 use input::PlayerInputPlugin;
 use level::LevelPlugin;
-use minigames::original::OriginalPlugin;
+use minigames::{original::OriginalPlugin, putt::PuttPlugin};
 use state::StatePlugin;
 use tilt::TiltPlugin;
 
@@ -126,7 +127,7 @@ pub fn run() {
             .add_systems(PreUpdate, dev::force_tilt.after(input::read_player_input));
     }
 
-    // For development: `BEVY_BALL_DEV_SCREEN=stats` (or `profiles`, `levels`) opens the menu
+    // For development: `BEVY_BALL_DEV_SCREEN=stats` (or `profiles`, `levels`, `party`) opens the menu
     // on that screen.
     #[cfg(not(target_family = "wasm"))]
     if let Some(screen) = std::env::var("BEVY_BALL_DEV_SCREEN")
@@ -187,6 +188,7 @@ mod dev {
         match value {
             "stats" => Some(MenuScreen::Stats),
             "profiles" => Some(MenuScreen::Profiles),
+            "party" => Some(MenuScreen::Party),
             "levels" => Some(MenuScreen::LevelSelect),
             _ => None,
         }
@@ -252,6 +254,7 @@ impl Plugin for GamePlugin {
             BallPlugin,
             CameraPlugin,
             OriginalPlugin,
+            PuttPlugin,
             HudPlugin,
             ui::UiPlugin,
             menu::MenuPlugin,
