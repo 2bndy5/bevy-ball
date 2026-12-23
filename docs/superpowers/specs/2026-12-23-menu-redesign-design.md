@@ -23,6 +23,7 @@ the second minor polish pass too: icons also free the space taken by ASCII stand
 - Level thumbnails or other artwork.
 - Rearranging the in-game HUD and results panels. They get icons and use the space that frees,
   but everything stays where it is.
+- A settings menu to choose the font: perhaps later.
 - Names in scripts the font lacks (Chinese, Japanese, emoji...): still boxes.
 
 **Would make it a failure:** a level that takes more than two taps from Home, or a screen whose
@@ -96,22 +97,19 @@ Home                       Mini-game page             Stats (of one mini-game)
 
 ## Font and icons
 
-- One font replaces Bevy's built-in one everywhere: **Ubuntu Mono from Nerd Fonts** (the owner
-  suggested the Ubuntu family). Mono, because the scorecard and top tens line up their columns
-  with spaces. Its letters are half as wide as they are tall, against 0.6 for today's Fira Mono,
-  so text also gets about a sixth narrower.
+- One font replaces Bevy's built-in one everywhere: **Meslo LG from Nerd Fonts** (the owner's
+  pick), the "S" cut, which has the tightest lines, in the "Propo" variant: icons keep their full
+  size, while letters stay monospaced, so the scorecard's and top tens' columns still line up.
+  Letters are as wide as today's, so the space saved comes from the icons.
 - It is a checked-in asset, `assets/fonts/`, cut down to Latin, Greek and Cyrillic letters,
   punctuation, and only the icons used. The program embeds that same file when it is built, so
   text never waits for a download.
 - All icons, and any emoji-like faces, come from Nerd Fonts' **Material Design Icons** set. They
   are one colour, tinted like text. A test keeps other icon sets out of the font, and another
   checks that it has every icon the code names.
-- Why not the whole font: it is 2.4 MB, and it includes "Font Logos", icons with no licence.
-- Licences: Ubuntu Mono is under the Ubuntu Font Licence 1.0. It allows bundling, and covers the
-  font file only, not the game. The font must stay under that licence, ship with its text, and,
-  because ours is cut down, carry a changed name ("Ubuntu Mono derivative ..."). Material Design
-  Icons are Apache 2.0. Both texts and a note on where the font came from sit next to it, and the
-  README's licence section names the exception.
+- Why not the whole font: it is 2.8 MB, and it includes "Font Logos", icons with no licence.
+- Licences: Meslo LG and Material Design Icons are both Apache 2.0, which the game itself offers.
+  The licence text and a note on where the font came from and how it was changed sit next to it.
 - A `nur` task makes the file from a pinned Nerd Fonts release. It needs Python's `fonttools`,
   installed only in a git-ignored venv in the project. Building the game needs no Python.
 - Button colours keep their meaning: green go, red retry/delete, blue menus and settings.
@@ -126,7 +124,7 @@ Home                       Mini-game page             Stats (of one mini-game)
 | `[*] coins  [ ] time` on a win | star icons, gold, white or outlined as now |
 | `3*` in top tens, profiles and totals | the number and a star icon |
 | `[*][*][ ]` on putt's cards | star icons |
-| `10x` for a hole not sunk | the number and a cross icon |
+| `10x` for a hole not sunk | `10×`, one letter wide, so the columns hold |
 | Menu, Calibrate, Retry, Next, Cancel | an icon beside each word |
 
 The HUD's buttons keep their size, so they are as easy to hit as before. Also: the name box shows
@@ -147,8 +145,8 @@ scrolled down; the name box's missing focus highlight; the failed-loading messag
   test at the three sizes checks that nothing is wider than the window and that headers and
   bottom buttons are on screen.
 - No `[*]`, `[ ]` or `*` stand-ins are left in text shown to players.
-- Screenshots of every menu screen, HUD and results panel at the three sizes, plus a run in the browser with touch, turning
-  the phone while a page is open.
+- Screenshots of every menu screen, HUD and results panel at the three sizes, plus a run in the
+  browser with touch, turning the phone while a page is open.
 - The owner's phone: the final word on whether the buttons and text are big enough.
 
 ## Left to the builder
