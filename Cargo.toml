@@ -43,6 +43,8 @@ web-sys = { version = "0.3", features = [
 
 [dev-dependencies]
 image = { version = "0.25", default-features = false, features = ["png"] }
+# Reads the font file, to check what it has (Bevy already uses it to draw text).
+skrifa = "0.44"
 # Parses `.map` text so tests can validate shipped levels without running the game.
 quake-map = "0.6"
 

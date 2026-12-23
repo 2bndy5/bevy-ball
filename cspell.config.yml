@@ -4,6 +4,9 @@ ignorePaths:
   - "LICENSE-*"
   - "Cargo.lock"
 words:
+  - fonttools
+  - Meslo
+  - skrifa
   - avian
   - bindgen
   - bndy

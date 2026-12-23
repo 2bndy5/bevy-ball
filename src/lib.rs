@@ -10,7 +10,9 @@ use bevy::prelude::*;
 
 pub mod ball;
 pub mod camera;
+pub mod font;
 pub mod hud;
+pub mod icons;
 pub mod input;
 pub mod level;
 pub mod machines;
@@ -82,6 +84,7 @@ pub fn run() {
     // between floor blocks for rolling balls (see `BallContactHooks`).
     .add_plugins(PhysicsPlugins::default().with_collision_hooks::<ball::BallContactHooks>())
     .add_plugins((
+        font::FontPlugin,
         LevelPlugin,
         machines::MachinePlugin,
         save::SavePlugin,

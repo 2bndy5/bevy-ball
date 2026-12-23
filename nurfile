@@ -126,6 +126,12 @@ def "nur textures" [] {
 }
 
 
+# Make the game's font again, after adding an icon to src/icons.rs (needs Python)
+def "nur font" [] {
+    run-cmd nu tools/fonts/subset.nu
+}
+
+
 # Regenerate the `.map` files made by the scripts in tools/levels (overwrites TrenchBroom edits!)
 def "nur levels" [] {
     for script in (glob tools/levels/*/*.nu) {
