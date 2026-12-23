@@ -87,6 +87,28 @@ impl River {
 #[derive(Debug, Clone, Default)]
 pub struct WaterWheel;
 
+/// A windmill, placed by its sails' axle, 128 units above the green. Balls go through the gateway
+/// in its foot the way its angle points; the sails sweep past the near side. The floor inside is
+/// the level's, and should fall towards the way out. See [`crate::machines::windmill`].
+#[point_class(
+    base(Transform, Visibility),
+    model("models/windmill_tower.glb"),
+    color(220 210 180),
+    size(-8 -96 -128, 132 96 93),
+)]
+#[derive(Debug, Clone)]
+pub struct Windmill {
+    /// How fast the sails turn, in radians per second.
+    #[class(default = 1.0)]
+    pub speed: f32,
+}
+
+impl Default for Windmill {
+    fn default() -> Self {
+        Self { speed: 1.0 }
+    }
+}
+
 /// A coin to collect.
 #[point_class(base(Transform, Visibility), color(255 200 0), size(-12 -12 -12, 12 12 12))]
 #[derive(Debug, Clone)]

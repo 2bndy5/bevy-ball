@@ -3,13 +3,9 @@
 use std::f32::consts::FRAC_PI_2;
 
 use avian3d::prelude::*;
-use bevy::{
-    gltf::{Gltf, GltfMesh, GltfNode},
-    prelude::*,
-    world_serialization::{WorldAssetRoot, WorldInstanceReady},
-};
+use bevy::{prelude::*, world_serialization::WorldInstanceReady};
 
-use super::{COLLISION_PREFIX, MachineModels, collision_shape, river::Paddles};
+use super::{COLLISION_PREFIX, MachineModels, ModelParts, river::Paddles};
 use crate::level::WaterWheel;
 
 /// The part that turns. It's a child of its [`WaterWheel`], which is the axle it hangs on.
@@ -37,17 +33,11 @@ pub fn build(app: &mut App) {
 fn hang_wheels(
     axles: Query<(Entity, &GlobalTransform), (With<WaterWheel>, Without<RigidBody>)>,
     models: Res<MachineModels>,
-    gltfs: Res<Assets<Gltf>>,
-    nodes: Res<Assets<GltfNode>>,
-    gltf_meshes: Res<Assets<GltfMesh>>,
-    meshes: Res<Assets<Mesh>>,
+    parts: ModelParts,
     mut commands: Commands,
 ) {
     for (axle, at) in &axles {
-        let Some(model) = gltfs.get(&models.water_wheel) else {
-            continue;
-        };
-        let Some(shape) = collision_shape(model, &nodes, &gltf_meshes, &meshes) else {
+        let Some((shape, look)) = parts.get(&models.water_wheel) else {
             continue;
         };
         // In the model the wheel faces along +Z and its bottom moves towards +X. In the editor,
@@ -72,8 +62,8 @@ fn hang_wheels(
             TransformInterpolation,
             ChildOf(axle),
         ));
-        if let Some(look) = &model.default_scene {
-            rotor.with_child(WorldAssetRoot(look.clone()));
+        if let Some(look) = look {
+            rotor.with_child(look);
         }
         let rotor = rotor.id();
         commands.entity(axle).insert(RigidBody::Static);

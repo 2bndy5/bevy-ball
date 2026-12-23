@@ -30,6 +30,17 @@ pub struct BallSpawned {
     pub yaw: f32,
 }
 
+/// Which kinds of thing collide. Each collider is a *member* of some layers and lists the layers
+/// it can touch; two collide only if each accepts the other. Things are in `Default` and accept
+/// everything unless they say otherwise.
+#[derive(PhysicsLayer, Debug, Default, Clone, Copy)]
+pub enum GameLayer {
+    #[default]
+    Default,
+    /// Every ball is in this one too, for machines that should touch only balls.
+    Ball,
+}
+
 /// The physics parts of a ball.
 ///
 /// - [`GravityScale(0.0)`](GravityScale): the ball ignores Avian's global gravity. Its gravity
@@ -44,6 +55,7 @@ pub fn ball_bundle(radius: f32) -> impl Bundle {
     (
         RigidBody::Dynamic,
         Collider::sphere(radius),
+        CollisionLayers::new([GameLayer::Default, GameLayer::Ball], LayerMask::ALL),
         GravityScale(0.0),
         ConstantLinearAcceleration::default(),
         SweptCcd::default(),

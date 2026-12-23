@@ -176,6 +176,9 @@ open a level in TrenchBroom (pick the **bevy-ball** game and point its game path
   - `river`: a box-shaped brush entity (texture it `water`) that floats balls along, `speed` metres
     per second the way its `angle` points, and turns water wheels.
   - `water_wheel`: placed by the middle of its axle, over a river flowing the same way.
+  - `windmill`: placed by its sails' axle, 128 units above the green. Balls go through its gateway
+    the way its angle points. `speed` is how fast the sails turn, in radians per second. Make the
+    gateway's floor fall towards the way out.
   - `fall_zone`: a brush entity (texture it `trigger`); touching it means falling off. Falling
     well below the level also counts, so a forgotten fall zone can't trap the player.
 
@@ -193,7 +196,7 @@ level, and 0 < `stars.time` < `stars.time_hard` < `time_limit`).
 
 ### Machines
 
-Machines such as the water wheel are modelled in [Blender]: `models/*.blend` is the original, and
+Machines such as the water wheel and the windmill are modelled in [Blender]: `models/*.blend` is the original, and
 `nur models` exports it to `assets/models/*.glb`. Commit both; building the game doesn't need
 Blender. In a model, objects named `col_*` are the physics shapes: solid, convex and never drawn.
 Everything else is only for show.

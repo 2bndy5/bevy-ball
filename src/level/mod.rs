@@ -21,7 +21,9 @@ pub mod entities;
 #[cfg(test)]
 mod validate;
 
-pub use entities::{BallStart, Coin, FallZone, Goal, Hole, River, WaterWheel, Worldspawn};
+pub use entities::{
+    BallStart, Coin, FallZone, Goal, Hole, River, WaterWheel, Windmill, Worldspawn,
+};
 
 /// How many TrenchBroom map units make one metre (one Bevy unit).
 pub const MAP_UNITS_PER_METRE: f32 = 64.0;
@@ -237,7 +239,8 @@ impl Plugin for LevelPlugin {
             .register_type::<Coin>()
             .register_type::<FallZone>()
             .register_type::<River>()
-            .register_type::<WaterWheel>();
+            .register_type::<WaterWheel>()
+            .register_type::<Windmill>();
 
         app.init_asset::<LevelSet>()
             .init_asset_loader::<LevelSetLoader>()
@@ -537,10 +540,10 @@ mod tests {
             start_when_level_sets_load.run_if(in_state(AppState::Loading)),
         );
         app.finish();
-        let water_wheel = model.map_or_else(Handle::default, |file| {
-            app.world().resource::<AssetServer>().load(file)
-        });
-        app.insert_resource(MachineModels { water_wheel });
+        let assets = app.world().resource::<AssetServer>();
+        let mut models = MachineModels::load(assets);
+        models.water_wheel = model.map_or_else(Handle::default, |file| assets.load(file));
+        app.insert_resource(models);
         app
     }
 
@@ -563,11 +566,8 @@ mod tests {
             app.update();
         }
         assert_eq!(state(&app), AppState::Loading);
-        let water_wheel = app
-            .world()
-            .resource::<AssetServer>()
-            .load("models/water_wheel.glb");
-        app.insert_resource(MachineModels { water_wheel });
+        let models = MachineModels::load(app.world().resource::<AssetServer>());
+        app.insert_resource(models);
         update_until(&mut app, |app| state(app) == AppState::Menu);
     }
 
