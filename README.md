@@ -169,7 +169,7 @@ in that folder's `set.ron`. Run `nur trenchbroom` once to install bevy-ball's ga
 open a level in TrenchBroom (pick the **bevy-ball** game and point its game path at `assets/`).
 
 - **Scale:** 64 map units = 1 metre. The ball's radius is 0.25 m (16 units).
-- **Textures:** `floor`, `wall`, `goal`, `green` and `cup` (putt), `water`, `glass`, and `trigger` (invisible in game).
+- **Textures:** `floor`, `wall`, `goal`, `green` and `cup` (putt), `water`, and `trigger` (invisible in game).
 - **Entities** (all with properties shown in TrenchBroom):
   - `worldspawn`: the level's geometry.
   - `ball_start`: where the ball starts; its angle is the direction the camera first faces.
@@ -179,7 +179,8 @@ open a level in TrenchBroom (pick the **bevy-ball** game and point its game path
   - `river`: a box-shaped brush entity (texture it `water`) that floats balls along, `speed` metres
     per second the way its `angle` points, and turns water wheels.
   - `water_wheel`: placed by the middle of its axle, over a river flowing the same way.
-  - `glass`: see-through solid blocks, such as a tunnel's lid (texture them `glass`).
+  - `cover`: solid blocks above where balls roll, such as a tunnel's lid. It turns see-through while
+    it hides the ball, but not while the ball is under it.
   - `windmill`: placed by its sails' axle, 128 units above the green. Balls go through its gateway
     the way its angle points. `speed` is how fast the sails turn, in radians per second. Make the
     gateway's floor fall towards the way out.

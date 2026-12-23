@@ -1,4 +1,4 @@
-# Tunnels for `.map` files: channels with see-through lids that run downhill and turn corners.
+# Tunnels for `.map` files: channels with lids that run downhill and turn corners.
 # Use with `use tools/tunnels.nu *` from a level script.
 #
 # Balls stop on flat ground, and nobody can putt from inside a tunnel. So every part falls towards
@@ -7,7 +7,7 @@
 use brush.nu *
 
 const WALL = 8 # thickness of the side walls
-const SOLID = 24 # how high they're solid; above that they're glass, to see the ball from the side
+const SOLID = 24 # how high they're plain wall; above that they fade with the lid
 const HEIGHT = 48 # from the floor to the lid
 const LID = 12 # thickness of the lid: more than the step down into a corner, so no gap opens
 const CORNER = 1.25 # how much steeper corners are than straights
@@ -36,16 +36,16 @@ def slanted [at: list, u: list, v: list, a: list, b: list, low: list, high: list
 
 def lift [z: list, by: number] { $z | each {|h| $h + $by } }
 
-# A side wall: solid at the bottom, glass above.
+# A side wall: plain wall at the bottom, part of the cover above.
 def side [at: list, u: list, v: list, a: list, b: list, z: list, bottom: number] {
     {
         blocks: [(slanted $at $u $v $a $b [$bottom $bottom] (lift $z $SOLID) wall)]
-        glass: [(slanted $at $u $v $a $b (lift $z $SOLID) (lift $z $HEIGHT) glass)]
+        cover: [(slanted $at $u $v $a $b (lift $z $SOLID) (lift $z $HEIGHT) wall)]
     }
 }
 
 def merge-parts [parts: list] {
-    { blocks: ($parts | each {|p| $p.blocks } | flatten), glass: ($parts | each {|p| $p.glass } | flatten) }
+    { blocks: ($parts | each {|p| $p.blocks } | flatten), cover: ($parts | each {|p| $p.cover } | flatten) }
 }
 
 # A straight piece from `at`, `length` long, whose floor falls from z.0 to z.1.
@@ -56,9 +56,9 @@ def straight [at: list, way: list, width: number, length: number, z: list, botto
     merge-parts [
         {
             blocks: [(slanted $at $way $across $a [(0 - $half) $half] [$bottom $bottom] $z green)]
-            glass: [
+            cover: [
                 (slanted $at $way $across $a [(0 - $half - $WALL) ($half + $WALL)]
-                    (lift $z $HEIGHT) (lift $z ($HEIGHT + $LID)) glass)
+                    (lift $z $HEIGHT) (lift $z ($HEIGHT + $LID)) wall)
             ]
         }
         (side $at $way $across $a [(0 - $half - $WALL) (0 - $half)] $z $bottom)
@@ -84,10 +84,10 @@ def corner [at: list, way: list, out: list, width: number, z: list, bottom: numb
                 (slanted $from $out $way [0 $width] [0 $width] [$bottom $bottom] $z green)
                 (prism $slant $bottom ($z.0 + $SOLID) wall)
             ]
-            glass: [
-                (prism $slant ($z.0 + $SOLID) ($z.1 + $HEIGHT) glass)
+            cover: [
+                (prism $slant ($z.0 + $SOLID) ($z.1 + $HEIGHT) wall)
                 (slanted $from $out $way [(0 - $WALL) $width] [0 ($width + $WALL)]
-                    (lift $z $HEIGHT) (lift $z ($HEIGHT + $LID)) glass)
+                    (lift $z $HEIGHT) (lift $z ($HEIGHT + $LID)) wall)
             ]
         }
         (side $from $out $way [(0 - $WALL) 0] [0 ($width + $WALL)] [$z.0 $z.0] $bottom)
@@ -99,7 +99,7 @@ def corner [at: list, way: list, out: list, width: number, z: list, bottom: numb
 # going `heading` ("+x", "-x", "+y" or "-y"). Each of `legs` is a length, or `left` or `right` for
 # a corner. The floor comes out at height `exit_z`; everything stands on `bottom`.
 #
-# Returns the worldspawn brushes (`blocks`), the brushes for a `glass` entity (`glass`), and the
+# Returns the worldspawn brushes (`blocks`), the brushes for a `cover` entity (`cover`), and the
 # middle of the way out (`exit`).
 export def tunnel [
     mouth: list, width: number, heading: string, legs: list, exit_z: number, bottom: number

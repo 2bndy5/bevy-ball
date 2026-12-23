@@ -48,7 +48,8 @@ map [
     (entity ball_start { origin: $"-448 -1 ($UPPER)", angle: 0 })
     # The tower stands from x -64 to 64.
     (entity windmill { origin: $"-68 -1 ($UPPER + 128)", angle: 0, speed: 1.2 })
-    (entity glass {} [...$fast.glass ...$slow.glass])
+    (entity cover {} $fast.cover)
+    (entity cover {} $slow.cover)
     ...$mill.entities
     (entity fall_zone {} [(box [-2560 -2048 -320] [3400 2048 -240] trigger)])
 ]

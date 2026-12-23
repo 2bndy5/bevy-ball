@@ -22,7 +22,7 @@ pub mod entities;
 mod validate;
 
 pub use entities::{
-    BallStart, Coin, FallZone, Glass, Goal, Hole, River, WaterWheel, Windmill, Worldspawn,
+    BallStart, Coin, Cover, FallZone, Goal, Hole, River, WaterWheel, Windmill, Worldspawn,
 };
 
 /// How many TrenchBroom map units make one metre (one Bevy unit).
@@ -238,7 +238,7 @@ impl Plugin for LevelPlugin {
             .register_type::<Hole>()
             .register_type::<Coin>()
             .register_type::<FallZone>()
-            .register_type::<Glass>()
+            .register_type::<Cover>()
             .register_type::<River>()
             .register_type::<WaterWheel>()
             .register_type::<Windmill>();

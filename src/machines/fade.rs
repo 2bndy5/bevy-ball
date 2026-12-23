@@ -8,13 +8,15 @@ use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
 use bevy::prelude::*;
 
 use super::see_through;
-use crate::{ball::BALL_RADIUS, camera::PlayerCamera};
+use crate::{ball::BALL_RADIUS, camera::PlayerCamera, level::Cover};
 
 /// How much of a machine still shows when it's in the way: 0 is nothing, 1 is all of it.
 const FADED_ALPHA: f32 = 0.1;
 /// How long fading out or back in takes, in seconds.
 const FADE_SECS: f32 = 0.3;
 const MAX_HITS: u32 = 16;
+/// How far above a ball to look for a cover, in metres.
+const COVER_REACH: f32 = 1.5;
 
 /// A machine that fades when it hides the ball. Everything under it in the hierarchy fades, and
 /// any collider under it counts as being in the way.
@@ -35,7 +37,13 @@ struct Part {
 }
 
 pub fn build(app: &mut App) {
-    app.add_systems(Update, fade);
+    app.add_systems(Update, (dress_covers, fade).chain());
+}
+
+fn dress_covers(mut commands: Commands, covers: Query<Entity, (With<Cover>, Without<Fades>)>) {
+    for cover in &covers {
+        commands.entity(cover).insert(Fades::default());
+    }
 }
 
 /// Finds what's in the way with a *ray cast*: Avian lists the colliders along the line from the
@@ -51,6 +59,7 @@ fn fade(
     cameras: Query<(&PlayerCamera, &Transform)>,
     parents: Query<&ChildOf>,
     children: Query<&Children>,
+    covers: Query<(), With<Cover>>,
     mut machines: Query<(Entity, &mut Fades)>,
     mut meshes: Query<&mut MeshMaterial3d<StandardMaterial>>,
     materials: Option<ResMut<Assets<StandardMaterial>>>,
@@ -66,9 +75,23 @@ fn fade(
         };
         let reach = (line.length() - BALL_RADIUS).max(0.0);
         let anything = SpatialQueryFilter::default();
+        // A ball inside a tunnel is meant to be hidden: its cover stays solid.
+        let above: Vec<Entity> = space
+            .ray_hits(
+                camera.focus,
+                Dir3::Y,
+                COVER_REACH,
+                MAX_HITS,
+                true,
+                &anything,
+            )
+            .iter()
+            .flat_map(|hit| std::iter::once(hit.entity).chain(parents.iter_ancestors(hit.entity)))
+            .filter(|entity| covers.contains(*entity))
+            .collect();
         for hit in space.ray_hits(eye.translation, direction, reach, MAX_HITS, true, &anything) {
-            in_the_way.push(hit.entity);
-            in_the_way.extend(parents.iter_ancestors(hit.entity));
+            let hit = std::iter::once(hit.entity).chain(parents.iter_ancestors(hit.entity));
+            in_the_way.extend(hit.filter(|entity| !above.contains(entity)));
         }
     }
     let step = time.delta_secs() / FADE_SECS;
@@ -236,6 +259,35 @@ mod tests {
         look(&mut app, 0.0);
         assert!(!shown(&mut app, mill).2);
         assert_eq!(shown(&mut app, other), (1.0, 1.0, true));
+    }
+
+    #[test]
+    fn a_cover_fades_unless_the_ball_is_under_it() {
+        let (mut app, _) = app();
+        let shared = app
+            .world_mut()
+            .resource_mut::<Assets<StandardMaterial>>()
+            .add(StandardMaterial::default());
+        // Both lids are in the way of the ball at z -4, but only the longer one is above it.
+        let [long, short] = [(30.0, 6.0), (40.0, 3.0)].map(|(x, length)| {
+            app.world_mut()
+                .spawn((
+                    Cover,
+                    RigidBody::Static,
+                    Collider::cuboid(3.0, 0.2, length),
+                    Transform::from_xyz(x, 1.0, -length / 2.0),
+                    children![
+                        MeshMaterial3d(shared.clone()),
+                        MeshMaterial3d(shared.clone())
+                    ],
+                ))
+                .id()
+        });
+        look(&mut app, 40.0);
+        assert!(!shown(&mut app, short).2, "it hides a ball in the open");
+        look(&mut app, 30.0);
+        assert_eq!(shown(&mut app, long), (1.0, 1.0, true));
+        assert_eq!(shown(&mut app, short), (1.0, 1.0, true));
     }
 
     #[test]

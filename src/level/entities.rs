@@ -44,10 +44,11 @@ pub struct Goal;
 #[derive(Debug, Clone, Default)]
 pub struct Hole;
 
-/// Solid blocks you can see through, such as a tunnel's lid. Texture them with `glass`.
+/// Solid blocks above where balls roll, such as a tunnel's lid. One turns see-through while it
+/// hides the ball, but not while the ball is under it.
 #[solid_class(base(Visibility), hooks(SceneHooks::new().convex_collider()))]
 #[derive(Debug, Clone, Default)]
-pub struct Glass;
+pub struct Cover;
 
 /// Flowing water: balls float along on it, and it turns water wheels. Its surface is the top of
 /// its (box-shaped) brush. Texture it with `water`.

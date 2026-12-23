@@ -123,7 +123,8 @@ open lane went downstream. The real one must keep these:
   are. Straights fall at least 1 in 6 and corners more, checked by `tools/tunnels.nu`. All 180
   shots came out of the right end.
 - Tunnels can't cross, so the easiest mouth's bad exit is a walled pocket beside the others'.
-- Machines fade while they hide the ball.
+- Machines fade while they hide the ball. Tunnels look solid (the owner doesn't need to see inside),
+  but their lids fade for a ball that's out in the open behind them.
 - Trials also putt from all over each hole, in every direction. At most 1 in 100 may leave the
   course: a full-power putt over the cup can clip its far edge and jump.
 

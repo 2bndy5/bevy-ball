@@ -55,6 +55,7 @@ map [
     ])
     (entity ball_start { origin: $"64 0 ($UPPER)", angle: 0 })
     (cup-hole [1180 -92])
-    (entity glass {} ($tunnels | each {|t| $t.glass } | flatten))
+    # One each, so only the one in the way fades.
+    ...($tunnels | each {|t| entity cover {} $t.cover })
     (entity fall_zone {} [(box [-2048 -2048 -320] [3312 2048 -240] trigger)])
 ]

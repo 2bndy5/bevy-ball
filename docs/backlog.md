@@ -56,6 +56,10 @@ Format: `- [ ] **area**: problem — where — (found in)`.
 - [ ] **levels**: on Watermill a full-power putt from the lower green back at the weir can hop the
   low outer wall (2 of 240) —
   `tools/levels/putt/04_watermill.nu` — (putt part 2a review)
+- [ ] **camera**: walls between the camera and the ball hide it in a few places, both on the tee and
+  while it rolls. Make them see-through while they do, like machines and tunnel lids
+  (`src/machines/fade.rs`). Level walls are one mesh per texture, so they'd have to be split up
+  first — (putt part 2b owner test)
 - [ ] **putt**: a ball that a sail pins while its player is already aiming isn't given back (they can
   still putt it); check whether it always gets free — `src/minigames/putt/mod.rs` `notice_push` —
   (putt part 2b review)
