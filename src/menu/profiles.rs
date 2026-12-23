@@ -14,20 +14,26 @@ use bevy::{
     ui_widgets::TextInput,
 };
 
-use super::{ShowScreen, screen_root};
+use super::{
+    ProfilesReturn, ShowScreen,
+    frame::{Header, spawn_frame, tile_line, tile_node},
+};
 use crate::{
     icons,
     progress::MAX_NAME_LEN,
     save::{Save, SaveNotice},
     state::MenuScreen,
-    ui::{ButtonRole, DefaultFocus, Focusable, button, coloured_label, label, star_total, with_icon},
+    ui::{
+        ButtonRole, DefaultFocus, Focusable, button, button_sized, coloured_label, icon_button,
+        label, star_total, with_icon,
+    },
 };
 
 /// Everything a button on this screen can do. It's both the event the button triggers and a
 /// component on the button (so tests can find "the Delete button for profile 0").
 #[derive(Event, Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProfileAction {
-    /// Make profile `n` (index into `SaveData::profiles`) active and go to level select.
+    /// Make profile `n` (index into `SaveData::profiles`) active and go back to where the player came from.
     Select(usize),
     /// Ask to delete profile `n`.
     Delete(usize),
@@ -40,7 +46,7 @@ pub enum ProfileAction {
 }
 
 /// The profile waiting for a yes/no before it's deleted. (Back cancels it: see
-/// `super::menu_back`.)
+/// `super::go_back`.)
 #[derive(Resource, Default)]
 pub(super) struct PendingDelete(pub(super) Option<usize>);
 
@@ -90,6 +96,7 @@ pub(super) fn build(app: &mut App) {
                 // Before `keep_focus`, so the focus set here isn't replaced first.
                 rebuild_list.before(crate::ui::keep_focus),
                 submit_on_enter,
+                show_name_box_focus,
             )
                 .run_if(in_state(MenuScreen::Profiles)),
         );
@@ -100,73 +107,79 @@ fn action_button(text: impl Into<String>, action: ProfileAction) -> impl Bundle 
     (button(text, action), action)
 }
 
-fn spawn(mut commands: Commands, notice: Option<Res<SaveNotice>>) {
+/// The name box's border, brighter while it has focus.
+const BORDER: Color = Color::srgba(1.0, 1.0, 1.0, 0.4);
+const BORDER_FOCUSED: Color = Color::srgb(1.0, 0.82, 0.25);
+
+fn show_name_box_focus(
+    focus: Res<InputFocus>,
+    mut boxes: Query<(Entity, &mut BorderColor), With<NameBox>>,
+) {
+    for (entity, mut border) in &mut boxes {
+        let focused = focus.get() == Some(entity);
+        border.set_if_neq(BorderColor::all(if focused {
+            BORDER_FOCUSED
+        } else {
+            BORDER
+        }));
+    }
+}
+
+fn spawn(mut commands: Commands, save: Res<Save>, notice: Option<Res<SaveNotice>>) {
     let notice = notice.map(|notice| notice.0.clone()).unwrap_or_default();
-    commands.spawn((
-        screen_root(MenuScreen::Profiles),
-        children![
-            label("Profiles", 48.0),
-            (
-                ProfileList,
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    align_items: AlignItems::Center,
-                    row_gap: px(8),
-                    // With many profiles on a short screen, the list gives up space (cut off
-                    // at the bottom) so the buttons below stay on screen. A flex item won't
-                    // shrink below its content unless its `min_height` is 0.
-                    min_height: px(0),
-                    overflow: Overflow::clip_y(),
-                    ..default()
-                },
-            ),
-            (
-                Node {
-                    column_gap: px(12),
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-                children![
-                    (
-                        NameBox,
-                        Focusable,
-                        // Lets a click focus it (see `ui::button`).
-                        TabIndex(0),
-                        AutoDirectionalNavigation::default(),
-                        TextInput,
-                        EditableText {
-                            max_characters: Some(MAX_NAME_LEN),
-                            ..default()
-                        },
-                        TextFont::from_font_size(26.0),
-                        Node {
-                            width: px(280),
-                            padding: UiRect::axes(px(12), px(10)),
-                            border: px(2).all(),
-                            border_radius: BorderRadius::all(px(8)),
-                            ..default()
-                        },
-                        BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.4)),
-                        BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.3)),
-                    ),
-                    (action_button(with_icon(icons::ADD, "Add"), ProfileAction::Add), ButtonRole::Go),
-                ],
-            ),
-            (
-                action_button("Quick add", ProfileAction::QuickAdd),
-                ButtonRole::Go
-            ),
-            (ProfileError, coloured_label("", 22.0, ERROR)),
-            (
-                coloured_label(notice, 20.0, ERROR),
-                TextLayout::justify(Justify::Center),
-                Node {
-                    max_width: px(900),
-                    ..default()
-                },
-            ),
-        ],
-    ));
+    let frame = spawn_frame(
+        &mut commands,
+        MenuScreen::Profiles,
+        Header {
+            title: "Profiles".into(),
+            // Without a profile there's nowhere to go back to yet.
+            back: save.0.active_profile.is_some(),
+            profile: None,
+        },
+    );
+    commands.entity(frame.list).insert(ProfileList);
+    commands.entity(frame.footer).with_children(|footer| {
+        footer.spawn((
+            NameBox,
+            Focusable,
+            // Lets a click focus it (see `ui::button`).
+            TabIndex(0),
+            AutoDirectionalNavigation::default(),
+            TextInput,
+            EditableText {
+                max_characters: Some(MAX_NAME_LEN),
+                ..default()
+            },
+            TextFont::from_font_size(26.0),
+            Node {
+                width: px(270),
+                padding: UiRect::axes(px(12), px(10)),
+                border: px(2).all(),
+                border_radius: BorderRadius::all(px(8)),
+                ..default()
+            },
+            BorderColor::all(BORDER),
+            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.3)),
+        ));
+        footer.spawn((
+            action_button(with_icon(icons::ADD, "Add"), ProfileAction::Add),
+            ButtonRole::Go,
+        ));
+        footer.spawn((
+            action_button("Quick add", ProfileAction::QuickAdd),
+            ButtonRole::Go,
+        ));
+    });
+    for text in [
+        commands
+            .spawn((ProfileError, coloured_label("", 20.0, ERROR)))
+            .id(),
+        commands.spawn(coloured_label(notice, 18.0, ERROR)).id(),
+    ] {
+        commands
+            .entity(text)
+            .insert((TextLayout::justify(Justify::Center), ChildOf(frame.root)));
+    }
 }
 
 /// Refills the profile list when the profiles or the pending delete change.
@@ -210,7 +223,18 @@ fn rebuild_list(
         }
         for (i, name) in save.0.profiles.iter().enumerate() {
             let mut row = list.spawn(Node {
+                width: percent(100),
+                max_width: px(560),
+                flex_shrink: 0.0,
+                // The question and its answers go on two lines if they must.
+                flex_wrap: if pending.0 == Some(i) {
+                    FlexWrap::Wrap
+                } else {
+                    FlexWrap::NoWrap
+                },
+                justify_content: JustifyContent::Center,
                 column_gap: px(12),
+                row_gap: px(8),
                 align_items: AlignItems::Center,
                 ..default()
             });
@@ -235,10 +259,20 @@ fn rebuild_list(
             }
             let active = save.0.active_profile.as_deref() == Some(name.as_str());
             let stars = star_total(save.0.profile_star_total(name));
-            let text = format!("{}{name}  ({stars})", if active { "> " } else { "" });
+            let text = format!("{}{name}", if active { "> " } else { "" });
             row.with_children(|row| {
                 let select = row
-                    .spawn(action_button(text, ProfileAction::Select(i)))
+                    .spawn((
+                        button_sized(
+                            tile_line(label(text, 24.0), label(stars, 22.0)),
+                            ProfileAction::Select(i),
+                            Node {
+                                flex_grow: 1.0,
+                                ..tile_node()
+                            },
+                        ),
+                        ProfileAction::Select(i),
+                    ))
                     .id();
                 // When the screen opens, start on the active profile (else the first).
                 if (opening && i == wanted) || target == Some(FocusTarget::Select(i)) {
@@ -246,7 +280,8 @@ fn rebuild_list(
                 }
                 let delete = row
                     .spawn((
-                        action_button(with_icon(icons::DELETE, "Delete"), ProfileAction::Delete(i)),
+                        icon_button(icons::DELETE, ProfileAction::Delete(i)),
+                        ProfileAction::Delete(i),
                         ButtonRole::Redo,
                     ))
                     .id();
@@ -274,8 +309,10 @@ fn submit_on_enter(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn on_action(
     action: On<ProfileAction>,
+    profiles_return: Res<ProfilesReturn>,
     mut save: ResMut<Save>,
     mut pending: ResMut<PendingDelete>,
     mut after: ResMut<FocusAfterRebuild>,
@@ -292,7 +329,7 @@ fn on_action(
         ProfileAction::Select(i) => {
             if let Some(name) = save.0.profiles.get(i).cloned() {
                 save.0.active_profile = Some(name);
-                commands.trigger(ShowScreen(MenuScreen::LevelSelect));
+                commands.trigger(ShowScreen(profiles_return.0));
             }
         }
         ProfileAction::Delete(i) => pending.0 = Some(i),
@@ -320,14 +357,14 @@ fn on_action(
                 Ok(_) => {
                     name_box.clear();
                     show_error(String::new());
-                    commands.trigger(ShowScreen(MenuScreen::LevelSelect));
+                    commands.trigger(ShowScreen(profiles_return.0));
                 }
                 Err(error) => show_error(error.to_string()),
             }
         }
         ProfileAction::QuickAdd => {
             save.0.quick_add_profile();
-            commands.trigger(ShowScreen(MenuScreen::LevelSelect));
+            commands.trigger(ShowScreen(profiles_return.0));
         }
     }
 }
@@ -355,7 +392,7 @@ mod tests {
 
     /// Leave and re-enter the profiles screen, as if arriving with the current save.
     fn reopen(app: &mut App) {
-        for screen in [MenuScreen::LevelSelect, MenuScreen::Profiles] {
+        for screen in [MenuScreen::Home, MenuScreen::Profiles] {
             app.world_mut()
                 .resource_mut::<NextState<MenuScreen>>()
                 .set(screen);
@@ -393,7 +430,7 @@ mod tests {
         let save = &app.world().resource::<Save>().0;
         assert_eq!(save.profiles, vec!["Player 1".to_string()]);
         assert_eq!(save.active_profile.as_deref(), Some("Player 1"));
-        assert_eq!(screen(&app), MenuScreen::LevelSelect);
+        assert_eq!(screen(&app), MenuScreen::Home);
     }
 
     #[test]
@@ -402,7 +439,7 @@ mod tests {
         press(&mut app, ProfileAction::Select(1));
         let save = &app.world().resource::<Save>().0;
         assert_eq!(save.active_profile.as_deref(), Some("Bo"));
-        assert_eq!(screen(&app), MenuScreen::LevelSelect);
+        assert_eq!(screen(&app), MenuScreen::Home);
     }
 
     fn focused_action(app: &App) -> Option<ProfileAction> {
@@ -472,6 +509,23 @@ mod tests {
     }
 
     #[test]
+    fn the_name_box_shows_focus() {
+        let mut app = profiles_app(&["Ana"]);
+        let name_box = app
+            .world_mut()
+            .query_filtered::<Entity, With<NameBox>>()
+            .single(app.world())
+            .unwrap();
+        let border = |app: &App| *app.world().get::<BorderColor>(name_box).unwrap();
+        let before = border(&app);
+        app.world_mut()
+            .resource_mut::<InputFocus>()
+            .set(name_box, bevy::input_focus::FocusCause::Navigated);
+        app.update();
+        assert_ne!(border(&app), before);
+    }
+
+    #[test]
     fn invalid_name_shows_reason() {
         let mut app = profiles_app(&[]);
         let name_box = app
@@ -507,7 +561,7 @@ mod tests {
         let save = &app.world().resource::<Save>().0;
         assert_eq!(save.profiles, ["Sam"]);
         assert_eq!(save.active_profile.as_deref(), Some("Sam"));
-        assert_eq!(screen(&app), MenuScreen::LevelSelect);
+        assert_eq!(screen(&app), MenuScreen::Home);
     }
 
     /// Presses Esc for one frame.
@@ -545,7 +599,7 @@ mod tests {
         assert_eq!(profiles(&app), ["Ana", "Bo"]);
         assert_eq!(focused_action(&app), Some(ProfileAction::Delete(1)));
         press_esc(&mut app);
-        assert_eq!(screen(&app), MenuScreen::LevelSelect);
+        assert_eq!(screen(&app), MenuScreen::Home);
     }
 
     #[test]

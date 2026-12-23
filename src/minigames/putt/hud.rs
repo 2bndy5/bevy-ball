@@ -13,7 +13,10 @@ use crate::{
     party::{Device, Party},
     progress::stars_for_hole,
     state::MiniGame,
-    ui::{ButtonRole, DefaultFocus, TEXT, button, coloured_label, label, stars_text, tap_button, with_icon},
+    ui::{
+        ButtonRole, DefaultFocus, TEXT, button, coloured_label, label, stars_text, tap_button,
+        with_icon,
+    },
 };
 
 /// How long an announcement stays up, in seconds.
@@ -79,7 +82,10 @@ fn spawn_hud(mut commands: Commands) {
             (HudField::Title, label("", 28.0)),
             (HudField::Turn, label("", 32.0)),
             // Tap-only (see `tap_button`): Space or a gamepad's South must not quit.
-            (tap_button(with_icon(icons::MENU, "Menu"), BackToMenu), ButtonRole::Menu),
+            (
+                tap_button(with_icon(icons::MENU, "Menu"), BackToMenu),
+                ButtonRole::Menu
+            ),
         ],
     ));
     commands.spawn((
@@ -110,7 +116,12 @@ fn spawn_hud(mut commands: Commands) {
         Name::new("Putt hint"),
         DespawnOnExit(MiniGame::Putt),
         strip(percent(92)),
-        children![(HudField::Hint, label("", 22.0))],
+        children![(
+            HudField::Hint,
+            label("", 22.0),
+            // On a phone held upright it takes two lines.
+            TextLayout::justify(Justify::Center)
+        )],
     ));
 }
 
@@ -234,7 +245,11 @@ fn spawn_handover(party: Res<Party>, mut commands: Commands) {
         panel("Handover", PuttPhase::Handover),
         children![
             label(format!("Pass to {name}"), 56.0),
-            (button(with_icon(icons::PLAY, "Ready"), TakeTurn), ButtonRole::Go, DefaultFocus),
+            (
+                button(with_icon(icons::PLAY, "Ready"), TakeTurn),
+                ButtonRole::Go,
+                DefaultFocus
+            ),
         ],
     ));
 }
@@ -277,11 +292,11 @@ fn score_text(score: Option<HoleScore>) -> String {
 }
 
 /// The scorecard's lines: holes, pars, then a line per player. The UI font is monospaced, so
-/// padding lines the columns up.
+/// padding lines the columns up. Seven holes just fit a phone held upright.
 fn scorecard(round: &Round, names: &[&str]) -> Vec<String> {
     let line = |name: &str, cells: Vec<String>, total: String| {
-        let cells: String = cells.iter().map(|cell| format!("{cell:>5}")).collect();
-        format!("{name:<12}{cells}{total:>8}")
+        let cells: String = cells.iter().map(|cell| format!("{cell:>4}")).collect();
+        format!("{name:<12}{cells}{total:>6}")
     };
     let holes = 0..round.holes();
     let par_total: u32 = holes.clone().map(|hole| round.par(hole)).sum();
@@ -368,12 +383,20 @@ fn spawn_scorecard(
         }
         root.spawn(Node {
             column_gap: px(16),
+            row_gap: px(12),
+            // On a phone held upright they may not fit side by side.
+            flex_wrap: FlexWrap::Wrap,
+            justify_content: JustifyContent::Center,
             margin: UiRect::top(px(12)),
             ..default()
         })
         .with_children(|row| {
             if !over {
-                row.spawn((button(with_icon(icons::SKIP, "Next hole"), NextHole), ButtonRole::Go, DefaultFocus));
+                row.spawn((
+                    button(with_icon(icons::SKIP, "Next hole"), NextHole),
+                    ButtonRole::Go,
+                    DefaultFocus,
+                ));
             } else if course.is_some() {
                 row.spawn((
                     button(with_icon(icons::PLAY, "Play again"), PlayAgain),
@@ -385,17 +408,26 @@ fn spawn_scorecard(
                 // whichever they more likely want.
                 let has_next = levels.has_next();
                 if has_next {
-                    let mut next = row.spawn((button(with_icon(icons::SKIP, "Next hole"), NextHole), ButtonRole::Go));
+                    let mut next = row.spawn((
+                        button(with_icon(icons::SKIP, "Next hole"), NextHole),
+                        ButtonRole::Go,
+                    ));
                     if sunk {
                         next.insert(DefaultFocus);
                     }
                 }
-                let mut retry = row.spawn((button(with_icon(icons::RETRY, "Retry"), PlayAgain), ButtonRole::Redo));
+                let mut retry = row.spawn((
+                    button(with_icon(icons::RETRY, "Retry"), PlayAgain),
+                    ButtonRole::Redo,
+                ));
                 if !(has_next && sunk) {
                     retry.insert(DefaultFocus);
                 }
             }
-            row.spawn((button(with_icon(icons::MENU, "Menu"), BackToMenu), ButtonRole::Menu));
+            row.spawn((
+                button(with_icon(icons::MENU, "Menu"), BackToMenu),
+                ButtonRole::Menu,
+            ));
         });
     });
 }
@@ -425,11 +457,11 @@ mod tests {
         assert_eq!(
             scorecard(&round(), &["Ana", "Bo", "Maximiliana1"]),
             [
-                "Hole            1    2   Total",
-                "Par             2    3       5",
-                "Ana             2    -       2",
-                "Bo            10×    -      10",
-                "Maximiliana1    2    -       2",
+                "Hole           1   2 Total",
+                "Par            2   3     5",
+                "Ana            2   -     2",
+                "Bo           10×   -    10",
+                "Maximiliana1   2   -     2",
             ]
         );
     }

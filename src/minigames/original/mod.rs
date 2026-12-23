@@ -61,7 +61,7 @@ pub struct LevelTitle(pub String);
 #[derive(Event, Debug, Clone, Copy)]
 pub struct RetryLevel;
 
-/// Ask to play the next level (after the last one, back to level select).
+/// Ask to play the next level (after the last one, back to its page in the menu).
 #[derive(Event, Debug, Clone, Copy)]
 pub struct NextLevel;
 
@@ -526,7 +526,7 @@ fn next_level(
         .and_then(|handle| set_assets.get(handle))
         .map_or(1, |set| set.levels.len());
     if current.index + 1 >= count {
-        // That was the last level: back to level select.
+        // That was the last level: back to its page in the menu.
         commands.trigger(BackToMenu);
         return;
     }
@@ -641,7 +641,7 @@ mod tests {
     }
 
     #[test]
-    fn next_on_the_last_level_returns_to_level_select() {
+    fn next_on_the_last_level_returns_to_the_menu() {
         let mut app = app_with_set(1);
         app.world_mut().trigger(NextLevel);
         app.update();

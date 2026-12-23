@@ -65,7 +65,7 @@ pub struct MotionReading {
 #[derive(Component, Debug, Default, Clone, Copy, PartialEq)]
 pub struct MotionNeutral(pub Option<Vec3>);
 
-/// Whether player 0 should use motion sensors. Chosen in the level select; not saved.
+/// Whether player 0 should use motion sensors. Chosen on Original's page; not saved.
 #[derive(Resource, Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum MotionChoice {
     /// Use motion on phones and tablets (sensors *and* a touch screen), not on laptops that

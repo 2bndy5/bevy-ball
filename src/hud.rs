@@ -359,7 +359,11 @@ fn spawn_results(
                         } else {
                             DIM
                         };
-                        row.spawn(coloured_label(with_icon(star_mark(report.run_stars[i]), name), 28.0, colour));
+                        row.spawn(coloured_label(
+                            with_icon(star_mark(report.run_stars[i]), name),
+                            28.0,
+                            colour,
+                        ));
                     }
                     row.spawn(label(
                         format!("   {} / 3 on this level", star_count(report.level_stars)),
@@ -403,6 +407,10 @@ fn spawn_results(
         panel
             .spawn(Node {
                 column_gap: px(16),
+                row_gap: px(12),
+                // On a phone held upright they don't fit side by side.
+                flex_wrap: FlexWrap::Wrap,
+                justify_content: JustifyContent::Center,
                 flex_shrink: 0.0,
                 ..default()
             })
@@ -415,7 +423,10 @@ fn spawn_results(
                         ButtonRole::Go,
                         DefaultFocus,
                     ));
-                    buttons.spawn((button(with_icon(icons::RETRY, "Retry  (R)"), RetryLevel), ButtonRole::Redo));
+                    buttons.spawn((
+                        button(with_icon(icons::RETRY, "Retry  (R)"), RetryLevel),
+                        ButtonRole::Redo,
+                    ));
                 } else {
                     buttons.spawn((
                         button(with_icon(icons::RETRY, "Retry  (Enter / R)"), RetryLevel),
@@ -423,7 +434,10 @@ fn spawn_results(
                         DefaultFocus,
                     ));
                 }
-                buttons.spawn((button(with_icon(icons::MENU, "Menu  (Esc)"), BackToMenu), ButtonRole::Menu));
+                buttons.spawn((
+                    button(with_icon(icons::MENU, "Menu  (Esc)"), BackToMenu),
+                    ButtonRole::Menu,
+                ));
             });
     });
 }

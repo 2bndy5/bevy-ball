@@ -1,27 +1,33 @@
-//! The stats screen: stars, bests and top tens, per profile.
+//! A mini-game's stats: stars, bests and top tens, per profile.
 //!
-//! Top to bottom: Prev / profile name / Next; the profile's total stars; then either a table
-//! of every level (stars, best time left, most coins; press a row to see that level's top
-//! ten) or one level's top ten with a Close button; and Back.
+//! Below the header, the profile's name and stars between Prev and Next; then either a table of
+//! the levels (press a row to see that level's top ten) or one level's top ten with a Close
+//! button. [`MenuGame`] says which mini-game.
 //!
 //! As on the profiles screen, the table/top-ten area is rebuilt whenever what it shows
 //! changes; the buttons around it stay put so focus doesn't jump while cycling profiles.
-use bevy::prelude::*;
+use bevy::{ecs::relationship::RelatedSpawner, prelude::*};
 
-use super::{ShowScreen, screen_root};
+use super::{
+    MenuGame,
+    frame::{Header, spawn_frame},
+};
 use crate::{
-    icons,
     hud::format_elapsed,
+    icons,
     level::{LevelEntry, LevelRules, LevelSet, LevelSets},
     minigames::MiniGameKind,
     progress::{SaveData, Stars, course_key, level_key, star_count},
     save::Save,
     state::MenuScreen,
-    ui::{ButtonRole, DefaultFocus, button, button_with, label, scroll_column, star_total, stars_text, with_icon},
+    ui::{
+        BUTTON_HEIGHT, ButtonRole, DefaultFocus, button, button_sized, icon_button, label,
+        star_total, stars_text, with_icon,
+    },
 };
 
 /// The table's text size.
-const ROW_TEXT: f32 = 22.0;
+const ROW_TEXT: f32 = 20.0;
 
 /// What the stats screen's buttons do; also a component on each, so tests can find them.
 #[derive(Event, Component, Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,12 +41,18 @@ pub enum StatsAction {
 
 /// Which profile is shown, and whether a level's top ten is open.
 #[derive(Resource, Default)]
-struct StatsView {
+pub(super) struct StatsView {
     /// Index into `SaveData::profiles`.
     profile: usize,
     top_ten: Option<usize>,
     /// The row to focus when the table comes back after closing a top ten.
     last_row: usize,
+}
+
+impl StatsView {
+    pub(super) fn top_ten_open(&self) -> bool {
+        self.top_ten.is_some()
+    }
 }
 
 /// The profile name line.
@@ -79,29 +91,59 @@ enum StatsRow {
     Course(String, u32),
 }
 
-/// The table's rows: every level in level-select order, then the putt course.
-fn all_rows(sets: &LevelSets, set_assets: &Assets<LevelSet>) -> Vec<StatsRow> {
-    let levels = all_levels(sets, set_assets);
-    let holes: Vec<&LevelEntry> = levels
-        .iter()
-        .filter(|(kind, _)| *kind == MiniGameKind::Putt)
-        .map(|(_, entry)| entry)
-        .collect();
-    let course = (!holes.is_empty()).then(|| {
-        let files: Vec<&str> = holes.iter().map(|hole| hole.file.as_str()).collect();
-        let par = holes.iter().filter_map(|hole| hole.par()).sum();
+/// The table's rows: the mini-game's levels in order, and for putt the course.
+fn all_rows(kind: MiniGameKind, levels: &[LevelEntry]) -> Vec<StatsRow> {
+    let course = (kind == MiniGameKind::Putt && !levels.is_empty()).then(|| {
+        let files: Vec<&str> = levels.iter().map(|hole| hole.file.as_str()).collect();
+        let par = levels.iter().filter_map(LevelEntry::par).sum();
         StatsRow::Course(course_key(&files), par)
     });
     levels
         .iter()
-        .map(|(kind, entry)| StatsRow::Level(*kind, entry.clone()))
+        .map(|entry| StatsRow::Level(kind, entry.clone()))
         .chain(course)
         .collect()
 }
 
-/// One line of the table, its columns lined up (the UI font is monospaced).
-fn table_line(title: &str, stars: &str, best: &str, coins: &str) -> String {
-    format!("{title:<14} {stars:<5} {best:>10}  {coins:<5}")
+/// One line of the table: title, stars, best, and (not for putt) coins.
+struct Cells {
+    title: String,
+    stars: String,
+    best: String,
+    coins: Option<String>,
+}
+
+/// Lays a line of the table out. Every column but the first has a set width, so they line up
+/// from row to row; the title gets the rest.
+fn table_line(cells: Cells) -> impl Bundle {
+    (
+        Node {
+            width: percent(100),
+            column_gap: px(8),
+            align_items: AlignItems::Center,
+            ..default()
+        },
+        Children::spawn(SpawnWith(move |row: &mut RelatedSpawner<ChildOf>| {
+            let mut cell = |text: String, width: Val, grow: f32, justify: Justify| {
+                row.spawn((
+                    label(text, ROW_TEXT),
+                    TextLayout::justify(justify),
+                    Node {
+                        width,
+                        flex_grow: grow,
+                        flex_shrink: 0.0,
+                        ..default()
+                    },
+                ));
+            };
+            cell(cells.title, auto(), 1.0, Justify::Left);
+            cell(cells.stars, px(84), 0.0, Justify::Left);
+            cell(cells.best, px(110), 0.0, Justify::Right);
+            if let Some(coins) = cells.coins {
+                cell(coins, px(36), 0.0, Justify::Right);
+            }
+        })),
+    )
 }
 
 /// The stars `profile` holds on a row's level.
@@ -121,38 +163,49 @@ fn row_stars(row: &StatsRow, save: &SaveData, profile: &str) -> Stars {
         .unwrap_or_default()
 }
 
-/// A row's text for `profile`.
-fn row_text(row: &StatsRow, save: &SaveData, profile: &str) -> String {
+/// A row's line for `profile`.
+fn row_cells(row: &StatsRow, save: &SaveData, profile: &str) -> Cells {
     let strokes = |strokes: Option<u32>, par: u32| {
         strokes.map_or("-".to_string(), |strokes| format!("{strokes} (par {par})"))
     };
-    let stars = stars_text(row_stars(row, save, profile));
-    match row {
+    let (kind, entry) = match row {
         StatsRow::Course(key, par) => {
             let best = save.putt.courses.get(key).and_then(|c| c.best.get(profile));
-            table_line("Putt course", "", &strokes(best.copied(), *par), "")
+            return Cells {
+                title: "Whole course".into(),
+                stars: String::new(),
+                best: strokes(best.copied(), *par),
+                coins: None,
+            };
         }
-        StatsRow::Level(kind, entry) => {
-            let key = level_key(*kind, &entry.file);
-            match &entry.rules {
-                LevelRules::Putt { par } => {
-                    let mine = save.putt.holes.get(&key).and_then(|hole| hole.get(profile));
-                    let best = strokes(mine.and_then(|mine| mine.fewest_strokes), *par);
-                    table_line(&entry.title, &stars, &best, "")
-                }
-                LevelRules::Tilt(rules) => {
-                    let mine = save
-                        .levels
-                        .get(&key)
-                        .and_then(|l| l.per_profile.get(profile));
-                    let best = mine.map_or("-".into(), |mine| {
-                        format_elapsed(rules.time_limit, mine.best_time_left)
-                    });
-                    let coins = mine.map_or("-".into(), |mine| mine.most_coins.to_string());
-                    table_line(&entry.title, &stars, &best, &coins)
-                }
-            }
+        StatsRow::Level(kind, entry) => (*kind, entry),
+    };
+    let key = level_key(kind, &entry.file);
+    let (best, coins) = match &entry.rules {
+        LevelRules::Putt { par } => {
+            let mine = save.putt.holes.get(&key).and_then(|hole| hole.get(profile));
+            (
+                strokes(mine.and_then(|mine| mine.fewest_strokes), *par),
+                None,
+            )
         }
+        LevelRules::Tilt(rules) => {
+            let mine = save
+                .levels
+                .get(&key)
+                .and_then(|level| level.per_profile.get(profile));
+            let best = mine.map_or("-".into(), |mine| {
+                format_elapsed(rules.time_limit, mine.best_time_left)
+            });
+            let coins = mine.map_or("-".into(), |mine| mine.most_coins.to_string());
+            (best, Some(coins))
+        }
+    };
+    Cells {
+        title: entry.title.clone(),
+        stars: stars_text(row_stars(row, save, profile)),
+        best,
+        coins,
     }
 }
 
@@ -168,12 +221,13 @@ fn top_ten(row: &StatsRow, rows: &[StatsRow], save: &SaveData) -> (String, Vec<S
             let lines = record.map_or(&[][..], |record| &record.top_ten);
             let lines = lines.iter().enumerate().map(|(i, entry)| {
                 format!(
-                    "{:>2}. {:<12} {} {:>7}  {} coins",
+                    "{:>2}. {:<12} {} {:>7}  {} {}",
                     i + 1,
                     entry.profile,
                     star_total(entry.stars),
                     format_elapsed(time_limit, entry.time_left),
-                    entry.coins
+                    entry.coins,
+                    icons::COIN
                 )
             });
             (format!("Top ten: {}", entry.title), lines.collect())
@@ -194,25 +248,28 @@ fn top_ten(row: &StatsRow, rows: &[StatsRow], save: &SaveData) -> (String, Vec<S
                     entry.total
                 )
             });
-            (format!("Top ten: Putt course (par {par})"), lines.collect())
+            (
+                format!("Top ten: whole course (par {par})"),
+                lines.collect(),
+            )
         }
     }
-}
-
-/// Every level, in level-select order.
-fn all_levels(sets: &LevelSets, set_assets: &Assets<LevelSet>) -> Vec<(MiniGameKind, LevelEntry)> {
-    MiniGameKind::ALL
-        .into_iter()
-        .filter_map(|kind| Some((kind, set_assets.get(sets.0.get(&kind)?)?)))
-        .flat_map(|(kind, set)| set.levels.iter().map(move |entry| (kind, entry.clone())))
-        .collect()
 }
 
 fn action_button(text: impl Into<String>, action: StatsAction) -> impl Bundle {
     (button(text, action), action)
 }
 
-fn spawn(mut commands: Commands, save: Res<Save>, mut view: ResMut<StatsView>) {
+fn arrow(icon: char, action: StatsAction) -> impl Bundle {
+    (icon_button(icon, action), action, ButtonRole::Menu)
+}
+
+fn spawn(
+    mut commands: Commands,
+    save: Res<Save>,
+    game: Res<MenuGame>,
+    mut view: ResMut<StatsView>,
+) {
     // Start on the active profile.
     *view = StatsView {
         profile: save
@@ -223,68 +280,68 @@ fn spawn(mut commands: Commands, save: Res<Save>, mut view: ResMut<StatsView>) {
             .unwrap_or(0),
         ..default()
     };
-    commands.spawn((
-        screen_root(MenuScreen::Stats),
-        children![
-            label("Stats", 48.0),
-            (
-                Node {
-                    column_gap: px(16),
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-                children![
-                    (
-                        action_button("< (Q)", StatsAction::PrevProfile),
-                        ButtonRole::Menu
-                    ),
-                    (StatsProfile, label("", 32.0)),
-                    (
-                        action_button("(E) >", StatsAction::NextProfile),
-                        ButtonRole::Menu
-                    ),
-                ],
-            ),
-            (StatsTotal, label("", 26.0)),
-            (
-                StatsContent,
-                // On a short screen the table scrolls, so Back stays on screen.
-                scroll_column(px(6)),
-            ),
-            (
-                button(with_icon(icons::BACK, "Back  (Esc)"), ShowScreen(MenuScreen::LevelSelect)),
-                ButtonRole::Menu,
-            ),
-        ],
-    ));
+    let frame = spawn_frame(
+        &mut commands,
+        MenuScreen::Stats,
+        Header {
+            title: format!("{} stats", game.0.name()),
+            back: true,
+            profile: None,
+        },
+    );
+    commands.entity(frame.list).insert(StatsContent);
+    let profile = commands
+        .spawn((
+            Node {
+                column_gap: px(16),
+                align_items: AlignItems::Center,
+                flex_shrink: 0.0,
+                ..default()
+            },
+            children![
+                arrow(icons::PREV, StatsAction::PrevProfile),
+                (
+                    Node {
+                        flex_direction: FlexDirection::Column,
+                        align_items: AlignItems::Center,
+                        // Room for the longest name, so the arrows don't move between profiles.
+                        width: px(200),
+                        ..default()
+                    },
+                    children![
+                        (StatsProfile, label("", 26.0)),
+                        (StatsTotal, label("", 20.0))
+                    ],
+                ),
+                arrow(icons::NEXT, StatsAction::NextProfile),
+            ],
+        ))
+        .id();
+    // Between the header and the list, so it stays put.
+    commands.entity(frame.root).insert_children(1, &[profile]);
 }
 
 #[allow(clippy::too_many_arguments)]
 fn rebuild(
     save: Res<Save>,
+    game: Res<MenuGame>,
     view: Res<StatsView>,
     sets: Option<Res<LevelSets>>,
     set_assets: Option<Res<Assets<LevelSet>>>,
-    contents: Query<(Entity, Ref<StatsContent>)>,
+    mut contents: Query<(Entity, Ref<StatsContent>, &mut ScrollPosition)>,
     mut profile_text: Query<&mut Text, (With<StatsProfile>, Without<StatsTotal>)>,
     mut total_text: Query<&mut Text, (With<StatsTotal>, Without<StatsProfile>)>,
     mut commands: Commands,
 ) {
-    let Ok((content, marker)) = contents.single() else {
+    let Ok((content, marker, mut scroll)) = contents.single_mut() else {
         return;
     };
     if !(marker.is_added() || save.is_changed() || view.is_changed()) {
         return;
     }
-    let rows = match (&sets, &set_assets) {
-        (Some(sets), Some(set_assets)) => all_rows(sets, set_assets),
-        _ => Vec::new(),
-    };
+    let levels = super::levels_of(game.0, sets.as_deref(), set_assets.as_deref());
+    let rows = all_rows(game.0, levels);
     let profile = save.0.profiles.get(view.profile).cloned();
-    let levels = rows
-        .iter()
-        .filter(|row| matches!(row, StatsRow::Level(..)))
-        .count();
     let earned: u32 = profile.as_ref().map_or(0, |name| {
         rows.iter()
             .map(|row| star_count(row_stars(row, &save.0, name)))
@@ -294,19 +351,21 @@ fn rebuild(
         text.0 = profile.clone().unwrap_or_else(|| "No profiles".into());
     }
     for mut text in &mut total_text {
-        text.0 = format!("{earned} / {} stars", levels * 3);
+        text.0 = format!("{earned} / {}", star_total(levels.len() as u32 * 3));
     }
 
     commands.entity(content).despawn_related::<Children>();
     commands.entity(content).with_children(|content| {
         if let Some(row) = view.top_ten.and_then(|i| rows.get(i)) {
+            // It takes the table's place, which may have been scrolled down.
+            scroll.0 = Vec2::ZERO;
             let (heading, lines) = top_ten(row, &rows, &save.0);
-            content.spawn(label(heading, 28.0));
+            content.spawn(label(heading, 24.0));
             if lines.is_empty() {
-                content.spawn(label("Nobody has finished this yet.", 22.0));
+                content.spawn(label("Nobody has finished this yet.", ROW_TEXT));
             }
             for line in lines {
-                content.spawn(label(line, 22.0));
+                content.spawn(label(line, ROW_TEXT));
             }
             content.spawn((
                 action_button(with_icon(icons::CLOSE, "Close"), StatsAction::CloseTopTen),
@@ -315,25 +374,45 @@ fn rebuild(
             ));
             return;
         }
-        // Same size and side padding as the row buttons below, so the columns line up.
+        let table = Node {
+            width: percent(100),
+            max_width: px(720),
+            flex_shrink: 0.0,
+            align_items: AlignItems::Center,
+            padding: UiRect::axes(px(16), px(6)),
+            ..default()
+        };
+        // The same side padding as the row buttons below, so the columns line up.
         content.spawn((
-            label(table_line("Level", "Stars", "Best", "Coins"), ROW_TEXT),
-            Node {
-                padding: UiRect::horizontal(px(24)),
-                ..default()
-            },
+            table.clone(),
+            children![table_line(Cells {
+                title: if game.0 == MiniGameKind::Putt {
+                    "Hole"
+                } else {
+                    "Level"
+                }
+                .into(),
+                stars: "Stars".into(),
+                best: "Best".into(),
+                coins: (game.0 == MiniGameKind::Original).then(|| icons::COIN.into()),
+            })],
         ));
         let profile = profile.unwrap_or_default();
         for (i, row) in rows.iter().enumerate() {
-            let text = row_text(row, &save.0, &profile);
             let action = StatsAction::ShowTopTen(i);
-            let mut row = content.spawn((button_with(label(text, ROW_TEXT), action), action));
-            // Slimmer than other buttons, so every row fits on the screen.
-            row.insert(Node {
-                padding: UiRect::axes(px(24), px(6)),
-                border_radius: BorderRadius::all(px(8)),
-                ..default()
-            });
+            let line = table_line(row_cells(row, &save.0, &profile));
+            let mut row = content.spawn((
+                button_sized(
+                    line,
+                    action,
+                    Node {
+                        min_height: px(BUTTON_HEIGHT),
+                        border_radius: BorderRadius::all(px(8)),
+                        ..table.clone()
+                    },
+                ),
+                action,
+            ));
             if i == view.last_row {
                 row.insert(DefaultFocus);
             }
@@ -354,11 +433,10 @@ fn on_action(action: On<StatsAction>, save: Res<Save>, mut view: ResMut<StatsVie
     }
 }
 
-/// Q/E or the shoulder buttons cycle profiles; Esc/East closes a top ten, else goes back.
+/// Q/E or the shoulder buttons cycle profiles.
 fn stats_keys(
     keys: Option<Res<ButtonInput<KeyCode>>>,
     gamepads: Query<&Gamepad>,
-    view: Res<StatsView>,
     mut commands: Commands,
 ) {
     let pressed = |key: KeyCode, button: GamepadButton| {
@@ -369,12 +447,6 @@ fn stats_keys(
         commands.trigger(StatsAction::PrevProfile);
     } else if pressed(KeyCode::KeyE, GamepadButton::RightTrigger) {
         commands.trigger(StatsAction::NextProfile);
-    } else if pressed(KeyCode::Escape, GamepadButton::East) {
-        if view.top_ten.is_some() {
-            commands.trigger(StatsAction::CloseTopTen);
-        } else {
-            commands.trigger(ShowScreen(MenuScreen::LevelSelect));
-        }
     }
 }
 
@@ -383,20 +455,47 @@ mod tests {
     use bevy::ui_widgets::{Activate, ScrollArea};
 
     use super::*;
+    use crate::menu::{
+        ShowScreen,
+        layout_tests::laid_out,
+        tests::{app_with_putt, open_page, settle, texts_in},
+    };
     use crate::{
         progress::{StarGoals, level_key},
         save::Save,
         state::MenuScreen,
     };
 
+    /// Opens a mini-game's stats.
+    fn open_stats(app: &mut App, kind: MiniGameKind) {
+        open_page(app, kind);
+        app.world_mut().trigger(ShowScreen(MenuScreen::Stats));
+        settle(app);
+    }
+
+    /// The table's rows (without its heading), or a top ten's lines, with the text of each
+    /// on one line.
+    fn lines(app: &mut App) -> Vec<String> {
+        let list = app
+            .world_mut()
+            .query_filtered::<Entity, With<StatsContent>>()
+            .single(app.world())
+            .expect("the list");
+        let children = app.world().get::<Children>(list).expect("rows");
+        children
+            .iter()
+            .skip(1)
+            .map(|row| {
+                let text = texts_in(app, row);
+                text.split_whitespace().collect::<Vec<_>>().join(" ")
+            })
+            .collect()
+    }
+
     fn stats_app(profiles: &[&str]) -> App {
         let mut app =
             super::super::tests::app_with_levels(&["a.map", "b.map", "c.map", "d.map"], profiles);
-        app.world_mut()
-            .resource_mut::<NextState<MenuScreen>>()
-            .set(MenuScreen::Stats);
-        app.update();
-        app.update();
+        open_stats(&mut app, MiniGameKind::Original);
         app
     }
 
@@ -426,11 +525,7 @@ mod tests {
                 save.0.record_win(&key, "Sam", goals, 20.0, 0);
             }
         }
-        app.world_mut()
-            .resource_mut::<NextState<MenuScreen>>()
-            .set(MenuScreen::Stats);
-        app.update();
-        app.update();
+        open_stats(&mut app, MiniGameKind::Original);
         assert!(
             text_of::<StatsTotal>(&mut app).contains("4 / 12"),
             "{}",
@@ -447,11 +542,7 @@ mod tests {
             save.0
                 .record_win(&key, "Sam", StarGoals::default(), 20.0, 0);
         }
-        app.world_mut()
-            .resource_mut::<NextState<MenuScreen>>()
-            .set(MenuScreen::Stats);
-        app.update();
-        app.update();
+        open_stats(&mut app, MiniGameKind::Original);
         let texts: Vec<String> = app
             .world_mut()
             .query::<&Text>()
@@ -464,42 +555,72 @@ mod tests {
     }
 
     #[test]
-    fn stats_show_putt() {
-        let mut app = super::super::tests::app_with_putt(&["Ana", "Bo"]);
+    fn stats_show_one_mini_game() {
+        let mut app = app_with_putt(&["Ana", "Bo"]);
         {
             let save = &mut app.world_mut().resource_mut::<Save>().0;
             save.record_hole("putt/02_y.map", "Ana", 3, 2, true);
             save.record_course("01_x.map+02_y.map", "Bo", 6);
             save.record_course("01_x.map+02_y.map", "Ana", 4);
         }
-        app.world_mut().trigger(ShowScreen(MenuScreen::Stats));
-        app.update();
-        app.update();
-        let texts = |app: &mut App| -> Vec<String> {
-            let mut query = app.world_mut().query::<&Text>();
-            query.iter(app.world()).map(|text| text.0.clone()).collect()
-        };
-        let squeeze = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
-        let has = |texts: &[String], wanted: &str| {
-            assert!(
-                texts.iter().any(|text| squeeze(text) == wanted),
-                "no {wanted:?} in {texts:?}"
-            );
-        };
-        let table = texts(&mut app);
-        has(&table, &format!("X {} -", stars_text([false; 3])));
-        has(&table, &format!("Y {} 2 (par 3)", stars_text([true; 3])));
-        has(&table, "Putt course 4 (par 5)");
-        has(&table, "3 / 9 stars");
-        // Any putt row opens the course's top ten: here the first hole (row 1).
-        for row in [1, 3] {
+        open_stats(&mut app, MiniGameKind::Original);
+        assert_eq!(
+            lines(&mut app),
+            [format!("A {} - -", stars_text([false; 3]))]
+        );
+        assert_eq!(
+            text_of::<StatsTotal>(&mut app),
+            format!("0 / {}", star_total(3))
+        );
+
+        open_stats(&mut app, MiniGameKind::Putt);
+        let table = lines(&mut app);
+        assert_eq!(
+            table,
+            [
+                format!("X {} -", stars_text([false; 3])),
+                format!("Y {} 2 (par 3)", stars_text([true; 3])),
+                "Whole course 4 (par 5)".into(),
+            ]
+        );
+        assert_eq!(
+            text_of::<StatsTotal>(&mut app),
+            format!("3 / {}", star_total(6))
+        );
+        // Any row opens the course's top ten.
+        for row in [0, 2] {
             app.world_mut().trigger(StatsAction::ShowTopTen(row));
-            app.update();
-            app.update();
-            let shown = texts(&mut app);
-            has(&shown, "1. Ana 4 strokes");
-            has(&shown, "2. Bo 6 strokes");
+            settle(&mut app);
+            let shown = lines(&mut app);
+            assert_eq!(&shown[..2], ["1. Ana 4 strokes", "2. Bo 6 strokes"]);
         }
+    }
+
+    #[test]
+    fn a_top_ten_opens_at_the_top() {
+        let mut app = laid_out((844, 390), &["Ana"]);
+        open_stats(&mut app, MiniGameKind::Putt);
+        app.update();
+        let list = app
+            .world_mut()
+            .query_filtered::<Entity, With<StatsContent>>()
+            .single(app.world())
+            .unwrap();
+        app.world_mut().get_mut::<ScrollPosition>(list).unwrap().0.y = 100.0;
+        app.update();
+        app.world_mut().trigger(StatsAction::ShowTopTen(5));
+        settle(&mut app);
+        assert_eq!(app.world().get::<ScrollPosition>(list).unwrap().0.y, 0.0);
+        app.world_mut().trigger(StatsAction::CloseTopTen);
+        settle(&mut app);
+        let focus = app
+            .world()
+            .resource::<bevy::input_focus::InputFocus>()
+            .get();
+        assert_eq!(
+            app.world().get::<StatsAction>(focus.unwrap()),
+            Some(&StatsAction::ShowTopTen(5))
+        );
     }
 
     #[test]

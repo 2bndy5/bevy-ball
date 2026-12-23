@@ -352,6 +352,23 @@ impl SaveData {
         levels.chain(holes).map(star_count).sum()
     }
 
+    /// The stars a profile holds on these levels of one mini-game.
+    pub fn star_total_in(&self, profile: &str, kind: MiniGameKind, files: &[&str]) -> u32 {
+        let stars = |file: &&str| {
+            let key = level_key(kind, file);
+            let level = self
+                .levels
+                .get(&key)
+                .and_then(|l| l.per_profile.get(profile));
+            let hole = self.putt.holes.get(&key).and_then(|hole| hole.get(profile));
+            level
+                .map(|mine| mine.stars)
+                .or(hole.map(|mine| mine.stars))
+                .map_or(0, star_count)
+        };
+        files.iter().map(stars).sum()
+    }
+
     /// Whether a profile has this name, ignoring upper/lower case.
     fn has_profile(&self, name: &str) -> bool {
         self.profiles

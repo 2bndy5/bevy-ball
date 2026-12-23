@@ -12,7 +12,7 @@ pub enum AppState {
     /// Waiting for the level lists to load.
     #[default]
     Loading,
-    /// The menu: profiles, level select, stats.
+    /// The menu: mini-games, levels, profiles, stats.
     Menu,
     /// A mini-game is being played.
     Playing,
@@ -22,12 +22,14 @@ pub enum AppState {
 #[derive(SubStates, Default, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[source(AppState = AppState::Menu)]
 pub enum MenuScreen {
-    /// Pick a level to play.
+    /// Pick a mini-game.
     #[default]
-    LevelSelect,
+    Home,
+    /// One mini-game's levels (which one: `crate::menu::MenuGame`).
+    Game,
     /// Pick, add or delete a profile.
     Profiles,
-    /// Stars, bests and top tens.
+    /// Stars, bests and top tens of one mini-game.
     Stats,
     /// Pick who plays the putt course, and on which controllers.
     Party,

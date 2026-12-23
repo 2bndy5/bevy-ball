@@ -258,7 +258,7 @@ impl Plugin for LevelPlugin {
 }
 
 /// A level file's name for buttons: `03_ramp_up.map` → "Ramp Up". (Each level's real title
-/// is inside its map, and loading every map just to label the level select would be wasteful;
+/// is inside its map, and loading every map just to label the menu would be wasteful;
 /// the shipped file names match their titles.)
 pub fn display_name(file: &str) -> String {
     let stem = file.strip_suffix(".map").unwrap_or(file);
@@ -343,10 +343,7 @@ fn start_when_level_sets_load(
                     align_items: AlignItems::Center,
                     ..default()
                 },
-                children![crate::ui::label(
-                    loading_error(&failed),
-                    28.0,
-                )],
+                children![crate::ui::label(loading_error(&failed), 28.0,)],
             ));
         }
         return;
@@ -367,7 +364,12 @@ fn start_when_level_sets_load(
         commands.trigger(crate::menu::PlayLevel(level));
         return;
     }
-    crate::menu::open_menu(&save.0, &mut next_state, &mut next_screen);
+    crate::menu::open_menu(
+        &save.0,
+        &mut next_state,
+        &mut next_screen,
+        crate::state::MenuScreen::Home,
+    );
 }
 
 /// What the loading screen says when files won't load.
