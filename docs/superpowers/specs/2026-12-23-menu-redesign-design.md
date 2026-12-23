@@ -88,8 +88,8 @@ Home                       Mini-game page             Stats (of one mini-game)
 - In the menu, sizes are laid out for a window whose shorter side is 480 units: scale = shorter
   side / 480, between 0.5 and 1. A 390×844 phone gets 0.81 instead of 0.5. In-game screens keep
   today's rule.
-- There is no "portrait mode" in the code. Lists are wrapping rows whose buttons have a minimum
-  width of 300 units and share out the rest, so an upright phone gets one column and wider
+- There is no "portrait mode" in the code. Lists are grids whose columns are at
+  least 340 units wide and share out the rest, so an upright phone gets one column and wider
   windows get more. Content is at most 1240 units wide, and centred.
 - Every button is at least 54 units tall, which is 44 px on a 390 px wide phone.
 - No screen may need more than 480 units of width. Stats' rows therefore use real columns

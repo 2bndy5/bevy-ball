@@ -22,9 +22,10 @@ Play in the browser at <https://2bndy5.github.io/bevy-ball/>, or build it yourse
 Development).
 
 The game opens on a menu. Pick or create a **profile** first (type a name, or use Quick add);
-each profile keeps its own stars and best times. **Level select** shows every level (all are
-open) with your stars and best time; **Stats** shows each profile's stars, bests and every
-level's top ten.
+each profile keeps its own stars and best times. **Home** has a card per mini-game. A card opens
+that mini-game's page: its levels (all are open) with your stars and bests, and **Stats**, with
+each profile's stars and bests and every level's top ten. Your name in the corner opens the
+profiles. The arrow at the top left goes back up.
 
 Each level has three **stars**: one for finishing with enough coins (the level's coin goal),
 one for finishing with enough time left, and one for a harder time goal. Stars stack across
@@ -44,7 +45,7 @@ fewest strokes over the course wins. You can also practise the holes alone, one 
 - Some holes have machines. If one jams your ball, or knocks it away while you aim, it costs
   nothing.
 - A hole ends after ten strokes, sunk or not.
-- The course keeps a top ten of totals, shown in **Stats**.
+- The course keeps a top ten of totals, shown in putt's **Stats**.
 
 ## Controls
 
@@ -84,8 +85,8 @@ The mouse (or a tap) works on every button too.
 
 On a phone or tablet (in the browser), **tilt the device** to roll the ball:
 
-- Motion control switches on by itself on touch-screen devices with motion sensors. Level
-  select has a **Motion: On / Off** button to switch between motion and keyboard/gamepad
+- Motion control switches on by itself on touch-screen devices with motion sensors.
+  Original's page has a **Motion: On / Off** button to switch between motion and keyboard/gamepad
   (laptops with sensors start on keyboard).
 - However you hold the device when a level starts counts as level. The **Calibrate** button
   (top right) resets that mid-run; **Menu** next to it quits the run.
@@ -131,6 +132,7 @@ Tasks (see `nurfile`):
 | `nur trenchbroom`          | Install bevy-ball's game config into TrenchBroom.        |
 | `nur levels`               | Regenerate the `.map` files made by `tools/levels/` scripts. |
 | `nur textures`             | Regenerate the level textures.                          |
+| `nur font`                 | Make the font again after adding an icon (needs Python). |
 | `nur trials`               | Putt hundreds of balls at machines: none may get stuck. |
 | `nur models`               | Export `models/*.blend` to `assets/models/` (needs [Blender]). |
 
@@ -141,14 +143,14 @@ Development switches (desktop only):
 | Environment variable           | Effect                                                     |
 |--------------------------------|------------------------------------------------------------|
 | `BEVY_BALL_DEV_LEVEL=3`        | Skip the menu: level 3 of "original" (`putt/1`: putt hole 1) |
-| `BEVY_BALL_DEV_SCREEN=stats`   | Open the menu on a screen: `levels`, `profiles` or `stats`. |
+| `BEVY_BALL_DEV_SCREEN=stats`   | Open the menu on a screen: `home`, `original`, `putt`, `stats`, `profiles` or `party`. |
 | `BEVY_BALL_WINDOW=1280x400`    | Set the window size (e.g. to check a short window).          |
 | `BEVY_BALL_SAVE=test.ron`      | Use this save file instead of the usual one.                 |
 | `BEVY_BALL_DEV_TILT=0,1`       | Hold player 0's tilt at `x,y` (here: full forward).         |
 | `BEVY_BALL_SCREENSHOT=shot.png`| Save a screenshot after 5 s (`BEVY_BALL_SCREENSHOT_AFTER`) and quit. |
 
 Motion control without a phone: in the web build (`nur wasm --serve`), fake sensor readings
-from the browser console. One event makes level select offer Motion (tap it on, since a mouse
+from the browser console. One event makes Original's page offer Motion (tap it on, since a mouse
 isn't a touch screen); then hold a pose, e.g. the top edge 15 degrees away from you:
 
 ```js
@@ -206,6 +208,12 @@ Machines such as the water wheel and the windmill are modelled in [Blender]: `mo
 Blender. In a model, objects named `col_*` are the physics shapes: solid, convex and never drawn.
 Everything else is only for show.
 
+### Icons
+
+Icons are characters of the game's font, listed in `src/icons.rs`. To add one, find it on the
+[Nerd Fonts cheat sheet] (only `md-` names), add it there, and run `nur font`. That needs Python,
+and keeps its tools in `tools/fonts/.venv`; building the game doesn't. Commit the new font file.
+
 ## License
 
 Licensed under either of
@@ -215,6 +223,9 @@ Licensed under either of
 
 at your option.
 
+The font in `assets/fonts/` (Meslo LG with Material Design Icons) is under the Apache License 2.0
+only; see its [README](assets/fonts/README.md).
+
 Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in
 the work by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without
 any additional terms or conditions.
@@ -223,6 +234,7 @@ any additional terms or conditions.
 [Avian]: https://github.com/avianphysics/avian
 [TrenchBroom]: https://trenchbroom.github.io
 [Blender]: https://www.blender.org
+[Nerd Fonts cheat sheet]: https://www.nerdfonts.com/cheat-sheet
 [bevy_trenchbroom]: https://github.com/Noxmore/bevy_trenchbroom
 [nushell]: https://www.nushell.sh
 [mise]: https://mise.jdx.dev

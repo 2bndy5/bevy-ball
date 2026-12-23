@@ -20,16 +20,7 @@ Format: `- [ ] **area**: problem — where — (found in)`.
   not the system chain; the input clamp test has no gamepad. Add an ECS test that writes a goal
   contact on the frame the clock empties — `src/minigames/original/`, `src/input.rs` — (M1–3
   review)
-- [ ] **menu**: level select ignores Esc / gamepad East (spec: Back on every screen; it is the
-  hub, so confirm the intended target) — `src/menu/mod.rs` `menu_back` — (M4 review)
-- [ ] **ui**: non-ASCII profile names show as boxes (built-in font is ASCII-only); filter the
-  name box to ASCII or bundle a font (which would also restore ★) — `src/menu/profiles.rs` —
-  (M4 review)
-- [ ] **dev**: `BEVY_BALL_DEV_SCREEN` re-applies on every menu entry and overrides the
-  no-profile rule; apply it once or fold it into `open_menu` — `src/lib.rs` — (M4 review)
-- [ ] **ux**: level select always focuses level 1 (could start on the last played/next level);
-  a win with no profile (dev switch) gives no "not saved" hint; the name box has no focus
-  highlight — `src/menu/level_select.rs`, `src/hud.rs`, `src/ui.rs` `show_focus` — (M4 review)
+- [ ] **ux**: a win with no profile (dev switch) gives no "not saved" hint — `src/hud.rs` — (M4 review)
 - [ ] **input**: two synthetic arrow presses were dropped in the browser pass (right after
   returning from a run; two presses in one burst); check with a real keyboard — `src/ui.rs`
   `navigate` — (M4 task 8). Gamepad pass done by the owner via Steam (XInput): works.
@@ -41,18 +32,6 @@ Format: `- [ ] **area**: problem — where — (found in)`.
 - [ ] **input**: in a browser page without keyboard focus, the first tap or click after loading
   does nothing (seen in the menu, with scripted touches); check on a real phone — `src/ui.rs` or
   winit — (putt part 1)
-- [ ] **layout**: list rows clipped off a short screen (profiles past the 7th on a phone) can
-  still get keyboard/gamepad focus while invisible; scroll the focused row into view —
-  `src/menu/profiles.rs`, `src/menu/party.rs` — (M5 task 5). Stats does this already: use
-  `ui::scroll_column`.
-- [ ] **ui**: bundle an icon font (a Nerd Font, for icons at their code points) for basic icons
-  such as stars, arrows and buttons. Check the licence of the patched font — `src/ui.rs` — (owner)
-- [ ] **menu**: when the icon font arrives, redo the menus: a mini-game menu first, then each
-  mini-game's own menu — `src/menu/` — (owner)
-- [ ] **stats**: the table and a top ten share one list, so a top ten opened from a scrolled table
-  can start scrolled down; reset it when switching — `src/menu/stats.rs` — (putt part 2a review)
-- [ ] **loading**: a failed model or level set blocks the whole game; the message should say to
-  reload — `src/level/mod.rs` `start_when_level_sets_load` — (putt part 2a review)
 - [ ] **levels**: on Watermill a full-power putt from the lower green back at the weir can hop the
   low outer wall (2 of 240) —
   `tools/levels/putt/04_watermill.nu` — (putt part 2a review)
@@ -69,8 +48,34 @@ Format: `- [ ] **area**: problem — where — (found in)`.
 - [ ] **input**: a PS5 pad over Bluetooth (DirectInput, no Steam) has wrong button mappings via
   gilrs' SDL mapping; XInput (Steam) is fine. Check for a newer gilrs/SDL mapping or document
   Steam Input as the workaround — (M4 owner test)
+- [ ] **ui**: a settings menu to choose the font — `src/font.rs` — (owner)
 
 ## Done
+
+Fixed by the menu redesign:
+
+- [x] **menu**: level select ignores Esc / gamepad East (spec: Back on every screen; it is the
+  hub, so confirm the intended target) — `src/menu/mod.rs` `menu_back` — (M4 review)
+- [x] **ui**: non-ASCII profile names show as boxes (built-in font is ASCII-only); filter the
+  name box to ASCII or bundle a font (which would also restore ★) — `src/menu/profiles.rs` —
+  (M4 review)
+- [x] **dev**: `BEVY_BALL_DEV_SCREEN` re-applies on every menu entry and overrides the
+  no-profile rule; apply it once or fold it into `open_menu` — `src/lib.rs` — (M4 review)
+- [x] **layout**: list rows clipped off a short screen (profiles past the 7th on a phone) can
+  still get keyboard/gamepad focus while invisible; scroll the focused row into view —
+  `src/menu/profiles.rs`, `src/menu/party.rs` — (M5 task 5). Stats does this already: use
+  `ui::scroll_column`.
+- [x] **ui**: bundle an icon font (a Nerd Font, for icons at their code points) for basic icons
+  such as stars, arrows and buttons. Check the licence of the patched font — `src/ui.rs` — (owner)
+- [x] **menu**: when the icon font arrives, redo the menus: a mini-game menu first, then each
+  mini-game's own menu — `src/menu/` — (owner)
+- [x] **stats**: the table and a top ten share one list, so a top ten opened from a scrolled table
+  can start scrolled down; reset it when switching — `src/menu/stats.rs` — (putt part 2a review)
+- [x] **loading**: a failed model or level set blocks the whole game; the message should say to
+  reload — `src/level/mod.rs` `start_when_level_sets_load` — (putt part 2a review)
+- [x] **ux**: level select always focused level 1, and the name box didn't show focus (M4 review)
+
+Earlier:
 
 - [x] **phone**: owner check on Android: tilt directions right, starting a level goes fullscreen and
   landscape, and fullscreen keeps the screen awake (M5 task 6)
