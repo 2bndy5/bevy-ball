@@ -1,25 +1,28 @@
-# Menu redesign: a page per mini-game, and icons — design
+# Menu redesign and second polish pass — design
 
 ## Why
 
 The menu puts every level of every mini-game on one screen. With eleven levels it no longer
 works on a phone held upright: the rows run off the right edge, and the screens that do fit are
 drawn at half size with most of the window empty. More mini-games will make it worse. The owner
-asked for a mini-game menu first, then a menu per mini-game, with real icons.
+asked for a mini-game menu first, then a menu per mini-game, with real icons, and wants this to be
+the second minor polish pass too: icons also free the space taken by ASCII stand-ins like `[*]`.
 
 ## Goals
 
 - Every menu screen fits and is comfortable to tap at 390×844 (phone, upright), 844×390 (phone,
   sideways) and 1280×720 (desktop), and re-flows when the phone is turned.
 - Adding a mini-game adds a card and a page, and makes no other screen longer.
-- Icons for stars, arrows and buttons; accented letters in profile names.
+- Icons for stars, arrows and buttons, in the menu and in the game; accented letters in profile
+  names.
 - Mouse, touch, keyboard and gamepad all still reach everything.
 
 ## Non-goals
 
 - New rules, records or save data. The save format doesn't change.
 - Level thumbnails or other artwork.
-- A new layout for the in-game HUD and results panels: they only get the icons.
+- Rearranging the in-game HUD and results panels. They get icons and use the space that frees,
+  but everything stays where it is.
 - Names in scripts the font lacks (Chinese, Japanese, emoji...): still boxes.
 
 **Would make it a failure:** a level that takes more than two taps from Home, or a screen whose
@@ -93,27 +96,48 @@ Home                       Mini-game page             Stats (of one mini-game)
 
 ## Font and icons
 
-- One font file replaces Bevy's built-in one everywhere: Fira Mono from Nerd Fonts, cut down to
-  Latin, Greek and Cyrillic letters, punctuation, and only the icons used. It is built into the
-  program, so text never waits for a download. Bevy's own font is a cut of Fira Mono too, so
-  existing text looks the same.
-- Icons come only from Nerd Fonts' **Material Design Icons** set. A test keeps other icon sets
-  out of the font, and another checks that it has every icon the code names.
-- Licences: Fira Mono is OFL 1.1, Material Design Icons Apache 2.0. Both texts and a short note
-  on where the font came from sit next to it, and ship with the game. (Nerd Fonts' "Font Logos"
-  set has no licence, so the whole font must not be bundled.)
+- One font replaces Bevy's built-in one everywhere: **Ubuntu Mono from Nerd Fonts** (the owner
+  suggested the Ubuntu family). Mono, because the scorecard and top tens line up their columns
+  with spaces. Its letters are half as wide as they are tall, against 0.6 for today's Fira Mono,
+  so text also gets about a sixth narrower.
+- It is a checked-in asset, `assets/fonts/`, cut down to Latin, Greek and Cyrillic letters,
+  punctuation, and only the icons used. The program embeds that same file when it is built, so
+  text never waits for a download.
+- All icons, and any emoji-like faces, come from Nerd Fonts' **Material Design Icons** set. They
+  are one colour, tinted like text. A test keeps other icon sets out of the font, and another
+  checks that it has every icon the code names.
+- Why not the whole font: it is 2.4 MB, and it includes "Font Logos", icons with no licence.
+- Licences: Ubuntu Mono is under the Ubuntu Font Licence 1.0. It allows bundling, and covers the
+  font file only, not the game. The font must stay under that licence, ship with its text, and,
+  because ours is cut down, carry a changed name ("Ubuntu Mono derivative ..."). Material Design
+  Icons are Apache 2.0. Both texts and a note on where the font came from sit next to it, and the
+  README's licence section names the exception.
 - A `nur` task makes the file from a pinned Nerd Fonts release. It needs Python's `fonttools`,
-  installed only in a git-ignored venv in the project. The result is committed, so building the
-  game needs no Python.
+  installed only in a git-ignored venv in the project. Building the game needs no Python.
 - Button colours keep their meaning: green go, red retry/delete, blue menus and settings.
 - An icon stands alone only for Back, delete and previous/next profile; elsewhere it sits beside
   a word. Earned and missed stars differ in shape, not just in colour.
+
+## Polish in the game
+
+| Today | Becomes |
+|-------|---------|
+| `Coins 2 / 3`, `Coins 3  -  Goal open!` | coin icon `2 / 3`; coin icon `3`, open-lock icon |
+| `[*] coins  [ ] time` on a win | star icons, gold, white or outlined as now |
+| `3*` in top tens, profiles and totals | the number and a star icon |
+| `[*][*][ ]` on putt's cards | star icons |
+| `10x` for a hole not sunk | the number and a cross icon |
+| Menu, Calibrate, Retry, Next, Cancel | an icon beside each word |
+
+The HUD's buttons keep their size, so they are as easy to hit as before. Also: the name box shows
+when it has focus, and the message for a failed download says to reload the page (or restart).
 
 ## Backlog items this closes
 
 The icon font; menus per mini-game; boxes for accented names; Esc on level select; lists cut off
 in Profiles and "Who's playing?"; level select always focusing level 1; stats' top ten opening
-scrolled down; and `BEVY_BALL_DEV_SCREEN` applying on every menu entry. That switch now takes
+scrolled down; the name box's missing focus highlight; the failed-loading message; and
+`BEVY_BALL_DEV_SCREEN` applying on every menu entry. That switch now takes
 `home`, `original`, `putt`, `stats`, `profiles` or `party`, and applies once.
 
 ## Checks
@@ -122,7 +146,8 @@ scrolled down; and `BEVY_BALL_DEV_SCREEN` applying on every menu entry. That swi
   totals; each page showing only its own levels; the scale rule; the font's contents. A layout
   test at the three sizes checks that nothing is wider than the window and that headers and
   bottom buttons are on screen.
-- Screenshots of every screen at the three sizes, plus a run in the browser with touch, turning
+- No `[*]`, `[ ]` or `*` stand-ins are left in text shown to players.
+- Screenshots of every menu screen, HUD and results panel at the three sizes, plus a run in the browser with touch, turning
   the phone while a page is open.
 - The owner's phone: the final word on whether the buttons and text are big enough.
 
