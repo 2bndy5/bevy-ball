@@ -16,8 +16,11 @@ use crate::{
     progress::{SaveData, Stars, course_key, level_key, star_count},
     save::Save,
     state::MenuScreen,
-    ui::{ButtonRole, DefaultFocus, button, label, stars_text},
+    ui::{ButtonRole, DefaultFocus, button, button_with, label, stars_text},
 };
+
+/// The table's text size.
+const ROW_TEXT: f32 = 22.0;
 
 /// What the stats screen's buttons do; also a component on each, so tests can find them.
 #[derive(Event, Component, Debug, Clone, Copy, PartialEq, Eq)]
@@ -321,7 +324,7 @@ fn rebuild(
         }
         // Same size and side padding as the row buttons below, so the columns line up.
         content.spawn((
-            label(table_line("Level", "Stars", "Best", "Coins"), 26.0),
+            label(table_line("Level", "Stars", "Best", "Coins"), ROW_TEXT),
             Node {
                 padding: UiRect::horizontal(px(24)),
                 ..default()
@@ -330,7 +333,14 @@ fn rebuild(
         let profile = profile.unwrap_or_default();
         for (i, row) in rows.iter().enumerate() {
             let text = row_text(row, &save.0, &profile);
-            let mut row = content.spawn(action_button(text, StatsAction::ShowTopTen(i)));
+            let action = StatsAction::ShowTopTen(i);
+            let mut row = content.spawn((button_with(label(text, ROW_TEXT), action), action));
+            // Slimmer than other buttons, so every row fits on the screen.
+            row.insert(Node {
+                padding: UiRect::axes(px(24), px(6)),
+                border_radius: BorderRadius::all(px(8)),
+                ..default()
+            });
             if i == view.last_row {
                 row.insert(DefaultFocus);
             }

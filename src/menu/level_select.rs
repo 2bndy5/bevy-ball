@@ -119,6 +119,12 @@ fn goals_text(rules: &TiltRules, earned: [bool; 3]) -> String {
     )
 }
 
+/// A level button. Its text is smaller than other buttons', so that all the levels fit on a
+/// short screen with the buttons below them.
+fn tile(text: String, event: impl Event<Trigger<'static>: Default> + Copy) -> impl Bundle {
+    button_with(label(text, 20.0), event)
+}
+
 /// A putt hole's par, and the profile's fewest strokes and stars.
 fn hole_text(par: u32, record: Option<&PuttHole>) -> String {
     let best = record
@@ -158,7 +164,7 @@ fn spawn(
                 justify_content: JustifyContent::Center,
                 column_gap: px(12),
                 row_gap: px(12),
-                max_width: px(960),
+                max_width: px(1240),
                 ..default()
             })
             .with_children(|grid| {
@@ -168,7 +174,7 @@ fn spawn(
                         "Play the course\n{} holes  par {pars}  1-{MAX_PLAYERS} players",
                         set.levels.len()
                     );
-                    grid.spawn((button(text, ShowScreen(MenuScreen::Party)), ButtonRole::Go));
+                    grid.spawn((tile(text, ShowScreen(MenuScreen::Party)), ButtonRole::Go));
                 }
                 for (index, entry) in set.levels.iter().enumerate() {
                     let level_record = save.0.levels.get(&level_key(kind, &entry.file));
@@ -190,13 +196,13 @@ fn spawn(
                         mini_game: kind,
                         index,
                     };
-                    let mut button = grid.spawn((
-                        button(format!("{}\n{detail}", entry.title), PlayLevel(level)),
+                    let mut spawned = grid.spawn((
+                        tile(format!("{}\n{detail}", entry.title), PlayLevel(level)),
                         LevelButton(level),
                     ));
                     if first {
                         // Focus starts on the first level.
-                        button.insert(DefaultFocus);
+                        spawned.insert(DefaultFocus);
                         first = false;
                     }
                 }

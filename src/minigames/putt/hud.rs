@@ -163,7 +163,7 @@ fn panel(name: &'static str, phase: PuttPhase) -> impl Bundle {
             row_gap: px(16),
             ..default()
         },
-        BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.6)),
+        BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.8)),
     )
 }
 

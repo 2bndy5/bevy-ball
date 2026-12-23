@@ -6,7 +6,7 @@ use bevy::prelude::*;
 
 use super::shot::{Shot, velocity};
 use crate::{
-    ball::BALL_RADIUS,
+    ball::{BALL_RADIUS, WallBounce},
     level::{FallZone, Hole, LevelBounds},
     minigames::original::fell_below,
 };
@@ -86,6 +86,17 @@ pub fn launch(shot: Shot) -> (LinearVelocity, AngularVelocity) {
     (
         LinearVelocity(velocity),
         AngularVelocity(Vec3::Y.cross(velocity) / BALL_RADIUS),
+    )
+}
+
+/// How a putting ball meets the world: it banks off walls instead of stopping at them, and is
+/// more slippery than the ball for tilting, so its spin doesn't drag it back into the wall.
+/// Insert it over `ball_bundle`'s.
+pub fn surface() -> impl Bundle {
+    (
+        // `Min`: use this instead of averaging it with the wall's own (default) friction.
+        Friction::new(0.1).with_combine_rule(CoefficientCombine::Min),
+        WallBounce(0.7),
     )
 }
 
@@ -213,6 +224,7 @@ mod tests {
                 ball_bundle(BALL_RADIUS),
                 Transform::from_xyz(0.0, BALL_RADIUS, start),
             ))
+            .insert(surface())
             .id();
         app.update();
         let (mut linear, mut angular) = launch(Shot {
@@ -249,7 +261,32 @@ mod tests {
         let (mut app, ball) = putt(1.0, 7.0);
         run(&mut app, 1.0);
         assert_eq!(app.world().resource::<Reports>().sunk, 0);
-        assert!(position(&app, ball).z < -2.0, "{}", position(&app, ball));
+        let at = position(&app, ball);
+        assert!(at.z < -2.0 && at.y < 0.5, "{at}");
+    }
+
+    /// Hits a wall 3 m ahead that's turned by `angle`, well clear of the cup. Returns the
+    /// velocity just after.
+    fn bank(angle: f32) -> Vec3 {
+        let (mut app, ball) = putt(18.0, 6.0);
+        app.world_mut().spawn((
+            RigidBody::Static,
+            Collider::cuboid(8.0, 1.0, 0.25),
+            Transform::from_xyz(0.0, 0.5, 15.0).with_rotation(Quat::from_rotation_y(angle)),
+        ));
+        run(&mut app, 0.9);
+        app.world().get::<LinearVelocity>(ball).unwrap().0
+    }
+
+    #[test]
+    fn walls_bank_a_putt() {
+        // Straight on, it comes back at a good part of its speed (over 5 m/s at the wall)...
+        let back = bank(0.0);
+        assert!(back.z > 2.0, "{back}");
+        // ...and a wall at 45 degrees sends it round the corner.
+        let turned = bank(std::f32::consts::FRAC_PI_4);
+        assert!(turned.x.abs() > 3.0, "{turned}");
+        assert!(turned.z.abs() < turned.x.abs() / 2.0, "{turned}");
     }
 
     #[test]

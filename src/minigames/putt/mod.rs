@@ -29,7 +29,7 @@ use crate::{
 };
 use aim::Shoot;
 use hud::Announce;
-use physics::{OffCourse, PuttBall, Resting, Sunk, launch};
+use physics::{OffCourse, PuttBall, Resting, Sunk, launch, surface};
 use round::{MAX_STROKES, Next, Round};
 
 pub mod aim;
@@ -236,6 +236,7 @@ impl Flow<'_, '_> {
                 ball_bundle(BALL_RADIUS),
                 Transform::from_translation(position),
             ))
+            .insert(surface())
             .id();
         self.commands.trigger(BallSpawned { ball, player, yaw });
     }

@@ -159,8 +159,8 @@ trenchbroom/         generated game config (see nur tasks); gitignored or commit
 - **Original:** timer counts down from `time_limit`; coins collected; goal unlocks at
   `coins_required`; win → results (time remaining, coins) → next level; fall/timeout → retry.
   Stats per profile: best time and most coins per level, levels completed.
-- **Putt (future):** no tilt; aim + power shot, strokes counted against par (`worldspawn` key),
-  `hole` entity, turn-taking between profiles on one device.
+- **Putt:** no tilt; aim and power, strokes against par, players taking turns. See
+  [its own design](2026-12-22-putt-design.md).
 
 ### Profiles and stats
 
@@ -186,8 +186,10 @@ trenchbroom/         generated game config (see nur tasks); gitignored or commit
 3. Original playable: coins, goal, timer, fall/retry, HUD, results, a small level set (3–5).
 4. Shell: menu, mini-game registry, profiles, stats screen, storage.
 5. wasm motion sensors + GH Pages deploy.
-6. Android build + sensors.
-7. Later: couch co-op, putt mini-game, party mini-games, art passes.
+6. Android build + sensors. Postponed: the browser build is enough on phones for now, so
+   milestone 7 comes first.
+7. Game features: putt (in three parts, see its design), then couch co-op, party mini-games,
+   art passes.
 
 ## Left to the builder
 

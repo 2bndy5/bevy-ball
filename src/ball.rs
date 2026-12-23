@@ -66,7 +66,15 @@ const SEAM_TOLERANCE: f32 = 0.02;
 /// Edge contacts tilted further than this (radians) from the floor are real edges, not seams.
 const SEAM_MAX_TILT: f32 = std::f32::consts::FRAC_PI_3;
 
-/// Smooths the seams between a level's blocks for rolling balls.
+/// How much of its speed a ball keeps when it bounces off a wall (0 to 1), instead of what its
+/// `Restitution` says. Floors and edges keep that, so a lively ball doesn't hop about on them.
+#[derive(Component, Debug, Clone, Copy)]
+pub struct WallBounce(pub f32);
+
+/// Contacts whose normal points less upwards or downwards than this are with walls.
+const WALL_MAX_NORMAL_Y: f32 = 0.3;
+
+/// Smooths the seams between a level's blocks for rolling balls, and applies [`WallBounce`].
 ///
 /// A level's floor is many convex blocks (one per TrenchBroom brush) joined into one compound
 /// collider. Where two blocks meet flush, a rolling ball touches the *edge* of the next block a
@@ -86,13 +94,21 @@ const SEAM_MAX_TILT: f32 = std::f32::consts::FRAC_PI_3;
 /// with no face beside it (rolling off a real drop).
 #[derive(SystemParam)]
 pub struct BallContactHooks<'w, 's> {
-    balls: Query<'w, 's, (), With<Ball>>,
+    balls: Query<'w, 's, Option<&'static WallBounce>, With<Ball>>,
 }
 
 impl CollisionHooks for BallContactHooks<'_, '_> {
     fn modify_contacts(&self, contacts: &mut ContactPair, _commands: &mut Commands) -> bool {
-        if self.balls.contains(contacts.collider1) || self.balls.contains(contacts.collider2) {
+        let ball = self.balls.get(contacts.collider1);
+        if let Ok(bounce) = ball.or_else(|_| self.balls.get(contacts.collider2)) {
             smooth_seams(&mut contacts.manifolds);
+            if let Some(bounce) = bounce {
+                for manifold in &mut contacts.manifolds {
+                    if manifold.normal.y.abs() < WALL_MAX_NORMAL_Y {
+                        manifold.restitution = bounce.0;
+                    }
+                }
+            }
         }
         // `false` would drop the contacts altogether; we only adjust them.
         true

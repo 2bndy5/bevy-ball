@@ -25,7 +25,10 @@ use super::{InputSource, MotionChoice, MotionReading, Player, apply_motion_choic
 use crate::{
     ball::BallSpawned,
     menu::PlayLevel,
-    minigames::original::{NextLevel, RetryLevel},
+    minigames::{
+        original::{NextLevel, RetryLevel},
+        putt::{NextHole, PlayAgain, TakeTurn},
+    },
     motion::reading_from_event,
     state::AppState,
 };
@@ -64,6 +67,10 @@ impl Plugin for WebSensorsPlugin {
             .add_observer(fullscreen_on_tap::<PlayLevel>)
             .add_observer(fullscreen_on_tap::<RetryLevel>)
             .add_observer(fullscreen_on_tap::<NextLevel>)
+            // (Starting a putt course triggers `PlayLevel` too.)
+            .add_observer(fullscreen_on_tap::<TakeTurn>)
+            .add_observer(fullscreen_on_tap::<NextHole>)
+            .add_observer(fullscreen_on_tap::<PlayAgain>)
             .add_observer(wake_lock_on_ball_spawn);
     }
 }

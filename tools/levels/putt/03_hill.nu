@@ -11,7 +11,8 @@ map [
         # Taller walls than the other holes: the ball can hop off the hill.
         (box [0 -112 -48] [832 -96 56] wall)
         (box [0 96 -48] [832 112 56] wall)
-        (box [-16 -112 -48] [0 112 56] wall)
+        # Low behind the tee, so it doesn't hide the ball.
+        (box [-16 -112 -48] [0 112 24] wall)
         (box [832 -112 -48] [848 112 56] wall)
     ])
     (entity ball_start { origin: "64 0 0", angle: 0 })

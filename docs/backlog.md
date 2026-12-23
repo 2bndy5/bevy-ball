@@ -40,7 +40,8 @@ Format: `- [ ] **area**: problem — where — (found in)`.
   `src/input/`, `assets/levels/*/set.ron` — (owner, M5 phone check)
 - [ ] **layout**: list rows clipped off a short screen (profiles past the 7th on a phone) can
   still get keyboard/gamepad focus while invisible; scroll the focused row into view —
-  `src/menu/profiles.rs` — (M5 task 5)
+  `src/menu/profiles.rs` — (M5 task 5). The stats table (8 rows fit) and level select fill the
+  screen too: needed before putt part 2 adds holes.
 - [ ] **input**: a PS5 pad over Bluetooth (DirectInput, no Steam) has wrong button mappings via
   gilrs' SDL mapping; XInput (Steam) is fine. Check for a newer gilrs/SDL mapping or document
   Steam Input as the workaround — (M4 owner test)
