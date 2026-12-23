@@ -177,6 +177,7 @@ fn stop_at(app: &mut App, at: Vec3, resting: Resting) {
 const STILL: Resting = Resting {
     still_for: 1.0,
     rolling_for: 3.0,
+    held: false,
 };
 
 /// The current player sinks their ball in one stroke, and everyone admires it.
@@ -298,18 +299,24 @@ fn falling_returns_the_ball() {
     );
     assert_eq!(balls(&mut app), [(0, first, 0.0)]);
 
-    // A jammed ball goes back too, for free.
-    shoot(&mut app);
-    let jammed = Resting {
-        still_for: 0.0,
+    // A jammed ball goes back too, for free: still rolling, or stopped under a wheel.
+    let rolling = Resting {
         rolling_for: 31.0,
+        ..default()
     };
-    stop_at(&mut app, Vec3::ZERO, jammed);
-    assert_eq!(
-        (phase(&app), round(&app).strokes(0)),
-        (PuttPhase::Aiming, 4)
-    );
-    assert_eq!(balls(&mut app), [(0, first, 0.0)]);
+    let held = Resting {
+        held: true,
+        ..STILL
+    };
+    for (jammed, strokes) in [(rolling, 4), (held, 5)] {
+        shoot(&mut app);
+        stop_at(&mut app, Vec3::ZERO, jammed);
+        assert_eq!(
+            (phase(&app), round(&app).strokes(0)),
+            (PuttPhase::Aiming, strokes)
+        );
+        assert_eq!(balls(&mut app), [(0, first, 0.0)]);
+    }
 }
 
 /// The current player's ball touches a sensor with this marker, as physics would report it.

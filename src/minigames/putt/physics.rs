@@ -34,6 +34,8 @@ pub struct PuttBall {
 pub struct Resting {
     pub still_for: f32,
     pub rolling_for: f32,
+    /// A machine has hold of it (see [`crate::machines`]): it can't be played from there.
+    pub held: bool,
 }
 
 impl Resting {
@@ -52,9 +54,14 @@ impl Resting {
         self.still_for >= REST_AFTER
     }
 
-    /// It has been rolling for so long that something must be keeping it going.
+    /// It stopped in a machine's grip, or has been rolling for so long that something must be
+    /// keeping it going.
     pub fn jammed(&self) -> bool {
-        self.rolling_for >= JAMMED_AFTER && !self.at_rest()
+        if self.at_rest() {
+            self.held
+        } else {
+            self.rolling_for >= JAMMED_AFTER
+        }
     }
 }
 
@@ -358,5 +365,7 @@ mod tests {
         assert!(rolling.jammed());
         rolling.tick(0.0, 1.0);
         assert!(!rolling.jammed(), "it came to rest after all");
+        rolling.held = true;
+        assert!(rolling.jammed(), "but not where it can be played");
     }
 }

@@ -106,7 +106,9 @@ open lane went downstream. The real one must keep these:
 - The ball can get pinned between a paddle and the river bed. One of 540 shots over two rounds never
   came free, and one took 28 s instead of the usual 7. The bed or paddles need more clearance, and a
   divider must steer balls off the wheel's edge.
-  (Solved in 2a: the bed is deeper under the wheel's falling side. 900 of 900 shots lifted.)
+  (2a: the bed is deeper under the wheel's falling side, and 900 of 900 shots from the tee were
+  lifted. A rare shot from elsewhere still gets pinned, about 1 in 1000: a ball that stops in the
+  water or against the wheel is returned with no extra stroke.)
 - Its shots stay as an automated check, so a new look can't quietly break the lift.
 
 ## How machines are made

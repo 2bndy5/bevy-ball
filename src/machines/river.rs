@@ -38,11 +38,12 @@ pub fn build(app: &mut App) {
 }
 
 /// Where a river is, for asking whether something is in it.
-type Rivers<'w, 's> = Query<'w, 's, (&'static River, &'static Collider, &'static GlobalTransform)>;
+pub type Rivers<'w, 's> =
+    Query<'w, 's, (&'static River, &'static Collider, &'static GlobalTransform)>;
 
 /// The flow and the height of the surface of the river at `at`, which may be up to `above`
 /// metres above the water.
-fn water_at(rivers: &Rivers, at: Vec3, above: f32) -> Option<(Vec3, f32)> {
+pub fn water_at(rivers: &Rivers, at: Vec3, above: f32) -> Option<(Vec3, f32)> {
     rivers.iter().find_map(|(river, shape, transform)| {
         let (_, rotation, translation) = transform.to_scale_rotation_translation();
         let top = shape.aabb(translation, rotation, 0.0).max.y;

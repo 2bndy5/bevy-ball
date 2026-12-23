@@ -8,11 +8,15 @@
 //!
 //! - [`river`]: water that floats balls, carries them along and pushes paddles.
 //! - [`water_wheel`]: a wheel the river turns, which lifts balls.
-use avian3d::prelude::Collider;
+use avian3d::prelude::{AngularVelocity, Collider, Collisions};
 use bevy::{
     gltf::{Gltf, GltfMesh, GltfNode},
     prelude::*,
 };
+
+use crate::{ball::BALL_RADIUS, minigames::putt::physics::Resting};
+use river::{Rivers, submerged, water_at};
+use water_wheel::Rotor;
 
 pub mod river;
 #[cfg(test)]
@@ -21,6 +25,10 @@ pub mod water_wheel;
 
 /// Objects in a model whose names start with this are physics shapes.
 const COLLISION_PREFIX: &str = "col_";
+
+/// A wheel turning slower than this (radians per second) has been stopped. The river turns it at
+/// about 1.
+const STOPPED: f32 = 0.1;
 
 const WATER_WHEEL: &str = "models/water_wheel.glb";
 
@@ -48,6 +56,32 @@ impl Plugin for MachinePlugin {
         app.insert_resource(MachineModels { water_wheel });
         river::build(app);
         water_wheel::build(app);
+        app.add_systems(FixedUpdate, hold_balls);
+    }
+}
+
+/// Notes which putt balls are in the water, or against a wheel they have stopped. One that comes
+/// to rest there is pinned, so the player gets it back for free instead of having to putt it from
+/// under the wheel. (Beside a wheel that still turns is as good a place as any.)
+fn hold_balls(
+    mut balls: Query<(Entity, &GlobalTransform, &mut Resting)>,
+    rivers: Rivers,
+    rotors: Query<&AngularVelocity, With<Rotor>>,
+    contacts: Collisions,
+) {
+    for (ball, transform, mut resting) in &mut balls {
+        let at = transform.translation();
+        let wet =
+            water_at(&rivers, at, BALL_RADIUS).is_some_and(|(_, top)| submerged(at.y, top) > 0.0);
+        // A wheel's collider is the rotor itself, so it's one of the two bodies touching.
+        let wedged = || {
+            contacts
+                .collisions_with(ball)
+                .flat_map(|contact| [contact.body1, contact.body2])
+                .flatten()
+                .any(|body| rotors.get(body).is_ok_and(|spin| spin.length() < STOPPED))
+        };
+        resting.held = wet || wedged();
     }
 }
 
@@ -131,5 +165,97 @@ pub(crate) mod tests {
         let size = aabb.max - aabb.min;
         assert!((size.x - 3.2).abs() < 0.1, "{size}");
         assert!((size.y - 3.2).abs() < 0.1, "{size}");
+    }
+
+    /// Lets a ball go at `at`, waits for it to stop, and says what that counts as.
+    fn stops(at: Vec3, level: impl FnOnce(&mut World)) -> Resting {
+        use crate::{
+            ball::{Ball, ball_bundle, tests::physics_app},
+            minigames::putt::physics::{self, PuttBall, surface},
+        };
+        let mut app = physics_app();
+        physics::build(&mut app);
+        river::build(&mut app);
+        app.add_systems(FixedUpdate, hold_balls);
+        level(app.world_mut());
+        let player = app.world_mut().spawn_empty().id();
+        let ball = app
+            .world_mut()
+            .spawn((
+                Ball { player },
+                PuttBall { member: 0 },
+                ball_bundle(BALL_RADIUS),
+                Transform::from_translation(at),
+            ))
+            .insert(surface())
+            .id();
+        for _ in 0..240 {
+            app.update();
+        }
+        *app.world().get::<Resting>(ball).unwrap()
+    }
+
+    /// Something solid whose top is at `top`.
+    fn slab(top: f32) -> impl Bundle {
+        use avian3d::prelude::RigidBody;
+        (
+            RigidBody::Static,
+            Collider::cuboid(8.0, 1.0, 8.0),
+            Transform::from_xyz(0.0, top - 0.5, 0.0),
+        )
+    }
+
+    /// Still water, from y = -2 up to y = 0.
+    fn pond() -> impl Bundle {
+        use avian3d::prelude::{RigidBody, Sensor};
+        (
+            crate::level::River {
+                angle: 0.0,
+                speed: 0.0,
+            },
+            Sensor,
+            RigidBody::Static,
+            Collider::cuboid(8.0, 2.0, 8.0),
+            Transform::from_xyz(0.0, -1.0, 0.0),
+        )
+    }
+
+    #[test]
+    fn a_ball_pinned_under_water_is_jammed() {
+        // Between the bed and something just above it.
+        let bed = -1.5;
+        let resting = stops(Vec3::new(0.0, bed + BALL_RADIUS, 0.0), |world| {
+            world.spawn(pond());
+            world.spawn(slab(bed));
+            world.spawn(slab(bed + 2.0 * BALL_RADIUS + 1.0));
+        });
+        assert!(resting.at_rest() && resting.jammed(), "{resting:?}");
+    }
+
+    #[test]
+    fn a_ball_wedged_on_the_wheel_is_jammed() {
+        let resting = stops(Vec3::new(0.0, BALL_RADIUS, 0.0), |world| {
+            world.spawn((Rotor, slab(0.0)));
+        });
+        assert!(resting.at_rest() && resting.jammed(), "{resting:?}");
+    }
+
+    #[test]
+    fn a_ball_beside_the_turning_wheel_can_be_played() {
+        let resting = stops(Vec3::new(0.0, BALL_RADIUS, 0.0), |world| {
+            // Turning under the middle of the ball, so it doesn't carry the ball off.
+            world.spawn((Rotor, slab(0.0), AngularVelocity(Vec3::Y)));
+        });
+        assert!(resting.at_rest() && !resting.jammed(), "{resting:?}");
+    }
+
+    #[test]
+    fn a_ball_on_the_bank_can_be_played() {
+        // Over the river's edge, but dry.
+        let resting = stops(Vec3::new(0.0, 0.3 + BALL_RADIUS, 0.0), |world| {
+            world.spawn(pond());
+            world.spawn(slab(0.3));
+        });
+        assert!(resting.at_rest() && !resting.jammed(), "{resting:?}");
     }
 }
