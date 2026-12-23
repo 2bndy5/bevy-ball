@@ -6,7 +6,7 @@ use bevy::prelude::*;
 
 use super::shot::{Shot, velocity};
 use crate::{
-    ball::{BALL_RADIUS, WallBounce},
+    ball::{BALL_RADIUS, BallBounce, WallBounce},
     level::{FallZone, Hole, LevelBounds},
     minigames::original::fell_below,
 };
@@ -19,6 +19,8 @@ const STILL_SPEED: f32 = 0.05;
 const REST_AFTER: f32 = 0.5;
 /// A ball still moving after this many seconds is stuck in something.
 pub const JAMMED_AFTER: f32 = 30.0;
+/// How much speed two balls keep when they hit each other: a lively click.
+const BALL_BOUNCE: f32 = 0.9;
 /// How far below the level's lowest point a ball counts as off the course, in metres.
 const FALL_MARGIN: f32 = 3.0;
 
@@ -104,6 +106,7 @@ pub fn surface() -> impl Bundle {
         // `Min`: use this instead of averaging it with the wall's own (default) friction.
         Friction::new(0.1).with_combine_rule(CoefficientCombine::Min),
         WallBounce(0.7),
+        BallBounce(BALL_BOUNCE),
         // `roll_to_a_stop` does all the slowing down; damping the spin would add to it.
         AngularDamping(0.0),
     )
@@ -300,6 +303,72 @@ mod tests {
         let turned = bank(std::f32::consts::FRAC_PI_4);
         assert!(turned.x.abs() > 3.0, "{turned}");
         assert!(turned.z.abs() < turned.x.abs() / 2.0, "{turned}");
+    }
+
+    /// What happened when a putted ball hit one lying still.
+    #[derive(Debug)]
+    struct Bump {
+        /// How fast the putted ball was going just before.
+        arrived: f32,
+        /// How fast each was going just after.
+        putted: Vec3,
+        other: Vec3,
+        /// The greatest height either ball's centre reached.
+        highest: f32,
+    }
+
+    /// A putt at `speed`, straight at a ball 2 m ahead, well clear of the cup.
+    fn bump(speed: f32) -> Bump {
+        let (mut app, putted) = putt(18.0, speed);
+        let player = app.world_mut().spawn_empty().id();
+        let other = app
+            .world_mut()
+            .spawn((
+                Ball { player },
+                PuttBall { member: 1 },
+                ball_bundle(BALL_RADIUS),
+                Transform::from_xyz(0.0, BALL_RADIUS, 16.0),
+            ))
+            .insert(surface())
+            .id();
+        let velocity = |app: &App, ball| app.world().get::<LinearVelocity>(ball).unwrap().0;
+        let mut bump = Bump {
+            arrived: speed,
+            putted: Vec3::ZERO,
+            other: Vec3::ZERO,
+            highest: 0.0,
+        };
+        let mut touched = false;
+        for _ in 0..120 {
+            app.update();
+            for ball in [putted, other] {
+                bump.highest = bump.highest.max(position(&app, ball).y);
+            }
+            if !touched {
+                let before = velocity(&app, putted).length();
+                bump.other = velocity(&app, other);
+                bump.putted = velocity(&app, putted);
+                touched = bump.other.length() > 0.5;
+                if !touched {
+                    bump.arrived = before;
+                }
+            }
+        }
+        assert!(touched, "they never met");
+        bump
+    }
+
+    #[test]
+    fn a_straight_hit_passes_the_speed_on() {
+        let hit = bump(4.0);
+        assert!(hit.other.z < -0.7 * hit.arrived, "{hit:?}");
+        assert!(hit.putted.length() < 0.3 * hit.arrived, "{hit:?}");
+    }
+
+    #[test]
+    fn a_hard_hit_keeps_both_balls_low() {
+        let hit = bump(crate::minigames::putt::shot::MAX_SPEED);
+        assert!(hit.highest < BALL_RADIUS + 0.05, "{hit:?}");
     }
 
     #[test]

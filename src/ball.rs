@@ -83,6 +83,11 @@ const SEAM_MAX_TILT: f32 = std::f32::consts::FRAC_PI_3;
 #[derive(Component, Debug, Clone, Copy)]
 pub struct WallBounce(pub f32);
 
+/// How much of their speed two balls keep when they hit each other (0 to 1), if both have this.
+/// Without it they'd thud together like a ball landing on a floor.
+#[derive(Component, Debug, Clone, Copy)]
+pub struct BallBounce(pub f32);
+
 /// Contacts whose normal points less upwards or downwards than this are with walls.
 const WALL_MAX_NORMAL_Y: f32 = 0.3;
 
@@ -104,14 +109,28 @@ const WALL_MAX_NORMAL_Y: f32 = 0.3;
 /// its contact point is still ahead of the ball, where a rolling ball's surface moves *down*,
 /// so the solver pushes up hard there.) A face contact (such as rolling into a real ramp) is never changed, and nor is an edge
 /// with no face beside it (rolling off a real drop).
+///
+/// Two balls with [`BallBounce`] click apart here too, without friction: the front of a rolling
+/// ball turns downwards, so friction would press the other ball down and let this one climb it.
 #[derive(SystemParam)]
 pub struct BallContactHooks<'w, 's> {
     balls: Query<'w, 's, Option<&'static WallBounce>, With<Ball>>,
+    bouncy: Query<'w, 's, &'static BallBounce>,
     bodies: Query<'w, 's, &'static RigidBody>,
 }
 
 impl CollisionHooks for BallContactHooks<'_, '_> {
     fn modify_contacts(&self, contacts: &mut ContactPair, _commands: &mut Commands) -> bool {
+        if let Ok([a, b]) = self
+            .bouncy
+            .get_many([contacts.collider1, contacts.collider2])
+        {
+            for manifold in &mut contacts.manifolds {
+                manifold.restitution = a.0.min(b.0);
+                manifold.friction = 0.0;
+            }
+            return true;
+        }
         // Only levels have seams and walls: contacts with moving things stay as they are.
         let still = |body: Option<Entity>| {
             body.is_none_or(|body| self.bodies.get(body).is_ok_and(RigidBody::is_static))
