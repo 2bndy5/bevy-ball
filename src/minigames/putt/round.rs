@@ -1,6 +1,8 @@
 //! The rules of a round of putt, as plain data: no ECS, so they're easy to test. The systems in
 //! the parent module feed it what happens in the game world.
 
+use crate::party::TurnOrder;
+
 /// A hole ends, unsunk, once a player has taken this many strokes.
 pub const MAX_STROKES: u32 = 10;
 
@@ -25,8 +27,7 @@ pub enum Next {
 
 /// A round: some players (numbered from 0) playing some holes (numbered from 0).
 ///
-/// A player finishes the hole before the next one plays it, and the starting player moves along
-/// by one each hole. Anything reported about a player who has finished the hole is ignored, so
+/// Who's next depends on the [`TurnOrder`]. The starting player moves along by one each hole. Anything reported about a player who has finished the hole is ignored, so
 /// a ball that sinks and then "falls" in the same moment is simply sunk.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Round {
@@ -36,6 +37,7 @@ pub struct Round {
     strokes: Vec<u32>,
     /// `scores[player][hole]`.
     scores: Vec<Vec<Option<HoleScore>>>,
+    order: TurnOrder,
 }
 
 impl Round {
@@ -50,7 +52,13 @@ impl Round {
             strokes: vec![0; players],
             scores: vec![vec![None; pars.len()]; players],
             pars,
+            order: TurnOrder::default(),
         }
+    }
+
+    /// The same round, played in this order.
+    pub fn in_order(self, order: TurnOrder) -> Self {
+        Self { order, ..self }
     }
 
     /// The hole being played.
@@ -70,14 +78,27 @@ impl Round {
         self.scores.len()
     }
 
-    /// Whose turn it is: the first in this hole's order who hasn't finished it. (Once everyone
-    /// has, it stays on the hole's last player.)
-    pub fn current(&self) -> usize {
-        let nth = |i: usize| (self.hole + i) % self.players();
-        (0..self.players())
-            .map(nth)
-            .find(|&player| !self.finished(player))
-            .unwrap_or(nth(self.players() - 1))
+    /// Whose turn it is, or `None` once everyone has finished the hole. `to_cup` is how far each
+    /// player's ball is from the cup; it only matters when bumping.
+    ///
+    /// - One at a time: the first in this hole's order who hasn't finished it.
+    /// - Bumping: everyone tees off first, in that order. Then it's whoever is farthest from the
+    ///   cup, and that order settles ties.
+    pub fn next_player(&self, to_cup: &[f32]) -> Option<usize> {
+        let playing: Vec<usize> = (0..self.players())
+            .map(|i| (self.hole + i) % self.players())
+            .filter(|&player| !self.finished(player))
+            .collect();
+        if self.order == TurnOrder::OneAtATime {
+            return playing.first().copied();
+        }
+        let to_tee_off = playing.iter().copied().find(|&p| self.strokes[p] == 0);
+        to_tee_off.or_else(|| {
+            // Only a ball that's really farther takes over, so the first of a tie stays.
+            playing
+                .into_iter()
+                .reduce(|far, p| if to_cup[p] > to_cup[far] { p } else { far })
+        })
     }
 
     /// Strokes `player` has taken on this hole.
@@ -125,19 +146,16 @@ impl Round {
         }
     }
 
-    /// `player`'s ball is done moving: sunk, at rest, or put back. Says what happens next.
-    pub fn settle(&mut self, player: usize) -> Next {
+    /// `player`'s ball is done moving: sunk, at rest, or put back. Says what happens next. (See
+    /// [`next_player`](Self::next_player) for `to_cup`.)
+    pub fn settle(&mut self, player: usize, to_cup: &[f32]) -> Next {
         if self.strokes[player] >= MAX_STROKES {
             self.finish(player, false);
         }
-        if !self.finished(player) {
-            return Next::SamePlayer;
-        }
-        let next = self.current();
-        if self.finished(next) {
-            Next::HoleOver
-        } else {
-            Next::Player(next)
+        match self.next_player(to_cup) {
+            None => Next::HoleOver,
+            Some(next) if next == player => Next::SamePlayer,
+            Some(next) => Next::Player(next),
         }
     }
 
@@ -162,7 +180,7 @@ impl Round {
 
     /// The same players and holes, from the start.
     pub fn restarted(&self) -> Self {
-        Self::new(self.players(), self.pars.clone())
+        Self::new(self.players(), self.pars.clone()).in_order(self.order)
     }
 
     /// `player`'s strokes over the holes they've finished.
@@ -192,17 +210,17 @@ mod tests {
     fn ace(round: &mut Round, player: usize) -> Next {
         round.shoot(player);
         round.sink(player);
-        round.settle(player)
+        round.settle(player, &[])
     }
 
     #[test]
     fn a_player_finishes_the_hole_before_the_next() {
         let mut round = Round::new(2, vec![2]);
-        assert_eq!(round.current(), 0);
+        assert_eq!(round.next_player(&[]).unwrap(), 0);
         round.shoot(0);
-        assert_eq!(round.settle(0), Next::SamePlayer);
+        assert_eq!(round.settle(0, &[]), Next::SamePlayer);
         assert_eq!(ace(&mut round, 0), Next::Player(1));
-        assert_eq!(round.current(), 1);
+        assert_eq!(round.next_player(&[]).unwrap(), 1);
         assert_eq!(ace(&mut round, 1), Next::HoleOver);
         let score = |strokes| {
             Some(HoleScore {
@@ -218,7 +236,7 @@ mod tests {
         let mut round = Round::new(3, vec![2; 4]);
         let mut orders = Vec::new();
         loop {
-            let mut order = vec![round.current()];
+            let mut order = vec![round.next_player(&[]).unwrap()];
             while let Next::Player(next) = ace(&mut round, *order.last().unwrap()) {
                 order.push(next);
             }
@@ -237,7 +255,7 @@ mod tests {
         round.shoot(0);
         round.fell(0);
         assert_eq!(round.strokes(0), 2);
-        assert_eq!(round.settle(0), Next::SamePlayer);
+        assert_eq!(round.settle(0, &[]), Next::SamePlayer);
     }
 
     /// Nine strokes taken, none sunk.
@@ -245,7 +263,7 @@ mod tests {
         let mut round = Round::new(1, vec![2]);
         for _ in 0..9 {
             round.shoot(0);
-            assert_eq!(round.settle(0), Next::SamePlayer);
+            assert_eq!(round.settle(0, &[]), Next::SamePlayer);
         }
         round
     }
@@ -258,13 +276,13 @@ mod tests {
         });
         let mut round = nine_strokes();
         round.shoot(0);
-        assert_eq!(round.settle(0), Next::HoleOver);
+        assert_eq!(round.settle(0, &[]), Next::HoleOver);
         assert_eq!(round.score(0, 0), missed);
 
         let mut round = nine_strokes();
         round.shoot(0);
         round.fell(0);
-        assert_eq!(round.settle(0), Next::HoleOver);
+        assert_eq!(round.settle(0, &[]), Next::HoleOver);
         assert_eq!(round.score(0, 0), missed, "falling can't pass the limit");
 
         let mut round = nine_strokes();
@@ -309,5 +327,75 @@ mod tests {
         ace(&mut round, 0);
         ace(&mut round, 1);
         assert_eq!(round.winners(), [1]);
+    }
+
+    fn bumping(players: usize) -> Round {
+        Round::new(players, vec![3, 3]).in_order(TurnOrder::Bumping)
+    }
+
+    #[test]
+    fn everyone_tees_off_before_the_farthest_goes() {
+        let mut round = bumping(3);
+        // Ana's ball is the farthest away, but the others haven't teed off.
+        for (player, next) in [(0, 1), (1, 2)] {
+            round.shoot(player);
+            assert_eq!(round.settle(player, &[9.0, 1.0, 0.0]), Next::Player(next));
+        }
+        round.shoot(2);
+        assert_eq!(round.settle(2, &[4.0, 7.0, 5.0]), Next::Player(1));
+        round.shoot(1);
+        let next = round.settle(1, &[4.0, 6.0, 5.0]);
+        assert_eq!(next, Next::SamePlayer, "still the farthest");
+    }
+
+    #[test]
+    fn a_tie_goes_by_playing_order() {
+        let mut round = bumping(3);
+        assert!(round.next_hole());
+        // The second hole starts with player 1.
+        assert_eq!(round.next_player(&[0.0; 3]), Some(1));
+        for player in [1, 2, 0] {
+            round.shoot(player);
+        }
+        assert_eq!(round.next_player(&[5.0; 3]), Some(1));
+    }
+
+    #[test]
+    fn a_ball_bumped_in_scores_what_it_had() {
+        let mut round = bumping(2);
+        round.shoot(0);
+        round.shoot(1);
+        // Knocked in by player 1.
+        round.sink(0);
+        let sunk = Some(HoleScore {
+            strokes: 1,
+            sunk: true,
+        });
+        assert_eq!(round.score(0, 0), sunk);
+        assert_eq!(round.settle(1, &[0.0, 3.0]), Next::SamePlayer);
+        round.sink(1);
+        assert_eq!(round.settle(1, &[0.0, 0.0]), Next::HoleOver);
+    }
+
+    #[test]
+    fn ten_strokes_end_a_bumping_hole_for_that_player() {
+        let mut round = bumping(2);
+        round.shoot(1);
+        for _ in 0..MAX_STROKES {
+            round.shoot(0);
+        }
+        assert_eq!(round.settle(0, &[9.0, 1.0]), Next::Player(1));
+        let missed = Some(HoleScore {
+            strokes: 10,
+            sunk: false,
+        });
+        assert_eq!(round.score(0, 0), missed);
+    }
+
+    #[test]
+    fn starting_over_keeps_the_order() {
+        let mut round = bumping(2).restarted();
+        round.shoot(0);
+        assert_eq!(round.settle(0, &[1.0, 0.0]), Next::Player(1));
     }
 }

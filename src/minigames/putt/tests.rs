@@ -96,6 +96,7 @@ fn start_with(app: &mut App, devices: [Device; 2]) {
     app.insert_resource(Party {
         members: vec![member("Ana", devices[0]), member("Bo", devices[1])],
         current: 0,
+        order: crate::party::TurnOrder::OneAtATime,
     });
     app.world_mut().trigger(StartCourse);
     app.update();

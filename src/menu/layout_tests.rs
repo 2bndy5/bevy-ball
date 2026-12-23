@@ -359,6 +359,7 @@ fn putt_scorecards_fit() {
                 })
                 .into(),
             current: 0,
+            order: crate::party::TurnOrder::OneAtATime,
         });
         app.world_mut().trigger(StartCourse);
         settle(&mut app);

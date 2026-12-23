@@ -569,6 +569,7 @@ mod tests {
                     device,
                 }],
                 current: 0,
+                order: crate::party::TurnOrder::OneAtATime,
             })
             .add_observer(|shoot: On<Shoot>, mut shots: ResMut<Shots>| shots.0.push(shoot.0));
         build(&mut app);

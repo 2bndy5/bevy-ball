@@ -7,6 +7,26 @@ use bevy::prelude::*;
 /// The most people in a party.
 pub const MAX_PLAYERS: usize = 4;
 
+/// How a mini-game with turns decides who's next.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum TurnOrder {
+    /// A player finishes the hole (or whatever they're doing), then the next one starts.
+    #[default]
+    OneAtATime,
+    /// One stroke each, with everyone in play at once, so they can knock each other about.
+    Bumping,
+}
+
+/// The turn order to suggest with this many gamepads connected. Bumping changes players after
+/// nearly every stroke, which is tiresome when that means passing one phone or keyboard round.
+pub fn default_order(gamepads: usize) -> TurnOrder {
+    if gamepads >= 2 {
+        TurnOrder::Bumping
+    } else {
+        TurnOrder::OneAtATime
+    }
+}
+
 /// What a player holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Device {
@@ -32,6 +52,7 @@ pub struct Party {
     pub members: Vec<Member>,
     /// Whose turn it is (an index into `members`).
     pub current: usize,
+    pub order: TurnOrder,
 }
 
 impl Party {
@@ -43,6 +64,7 @@ impl Party {
                 device: Device::Any,
             }],
             current: 0,
+            order: TurnOrder::OneAtATime,
         }
     }
 }
@@ -104,6 +126,7 @@ mod tests {
                 })
                 .collect(),
             current: 0,
+            order: TurnOrder::OneAtATime,
         }
     }
 
@@ -118,6 +141,13 @@ mod tests {
         assert_eq!(usable(Device::Gamepad(a), &[a, b]), Device::Gamepad(a));
         assert_eq!(usable(Device::Gamepad(a), &[b]), Device::Any);
         assert_eq!(usable(KEYS, &[]), KEYS);
+    }
+
+    #[test]
+    fn two_gamepads_make_it_bumping() {
+        use TurnOrder::*;
+        let orders = [0, 1, 2, 3].map(default_order);
+        assert_eq!(orders, [OneAtATime, OneAtATime, Bumping, Bumping]);
     }
 
     #[test]

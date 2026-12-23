@@ -22,7 +22,7 @@ use crate::{
     },
     menu::{BackToMenu, PlayLevel, wants_menu},
     minigames::MiniGameKind,
-    party::{Party, must_pass},
+    party::{Party, TurnOrder, must_pass},
     progress::{course_key, level_key},
     save::Save,
     state::MiniGame,
@@ -219,7 +219,9 @@ impl Flow<'_, '_> {
         let (Some(round), Some(party)) = (&self.round, &mut self.party) else {
             return;
         };
-        let member = round.0.current();
+        let Some(member) = round.0.next_player(&[]) else {
+            return;
+        };
         party.current = member;
         let gamepads: Vec<Entity> = self.gamepads.iter().collect();
         let pass = must_pass(party, previous, member, &gamepads);
@@ -294,7 +296,7 @@ impl Flow<'_, '_> {
         let Some(round) = &mut self.round else { return };
         // A sunk ball was recorded when it dropped in.
         let recorded = round.0.finished(member);
-        let next = round.0.settle(member);
+        let next = round.0.settle(member, &[]);
         if !recorded && next != Next::SamePlayer {
             self.record(member);
         }
@@ -403,15 +405,15 @@ fn start_round(
         commands.trigger(BackToMenu);
         return;
     }
-    let players = match party.filter(|_| course.is_some()) {
-        Some(party) => party.members.len(),
+    let (players, order) = match party.filter(|_| course.is_some()) {
+        Some(party) => (party.members.len(), party.order),
         None => {
             let me = save.0.active_profile.clone();
             commands.insert_resource(Party::solo(me.unwrap_or_else(|| "Player".into())));
-            1
+            (1, TurnOrder::OneAtATime)
         }
     };
-    commands.insert_resource(PuttRound(Round::new(players, pars)));
+    commands.insert_resource(PuttRound(Round::new(players, pars).in_order(order)));
 }
 
 /// The hole's colliders are ready: note where its start is, put the flag up, and tee off.

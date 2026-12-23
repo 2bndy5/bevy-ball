@@ -447,7 +447,7 @@ mod tests {
             if player != 1 {
                 round.sink(player);
             }
-            round.settle(player);
+            round.settle(player, &[]);
         }
         round
     }
@@ -487,6 +487,7 @@ mod tests {
                 })
                 .collect(),
             current: 0,
+            order: crate::party::TurnOrder::OneAtATime,
         };
         assert_eq!(
             result_text(&round(), &party(&["Ana", "Bo", "Cy"])),

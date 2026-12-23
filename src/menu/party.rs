@@ -200,6 +200,7 @@ fn start(commands: &mut Commands, picked: &[String], devices: &[Device]) {
             })
             .collect(),
         current: 0,
+        order: crate::party::TurnOrder::OneAtATime,
     });
     commands.trigger(StartCourse);
 }
