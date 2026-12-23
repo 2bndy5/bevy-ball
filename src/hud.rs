@@ -7,6 +7,7 @@
 use bevy::prelude::*;
 
 use crate::{
+    icons,
     input::{Calibrate, CalibrationCountdown, InputSource, Player, SetLevelNow},
     menu::BackToMenu,
     minigames::original::{
@@ -16,7 +17,10 @@ use crate::{
     progress::star_count,
     save::Save,
     state::MiniGame,
-    ui::{ButtonRole, DefaultFocus, TEXT, button, coloured_label, label, tap_button},
+    ui::{
+        ButtonRole, DefaultFocus, TEXT, button, coloured_label, label, star_mark, star_total,
+        tap_button, with_icon,
+    },
 };
 
 /// Seconds shown with one decimal, rounded *down* so "0.0" only shows when time is really up.
@@ -113,12 +117,12 @@ fn spawn_hud(mut commands: Commands) {
                         children![
                             // Tap-only (see `tap_button`): a gamepad's South must not quit.
                             (
-                                tap_button("Calibrate", Calibrate),
+                                tap_button(with_icon(icons::CALIBRATE, "Calibrate"), Calibrate),
                                 ButtonRole::Menu,
                                 HudCalibrateButton,
                             ),
                             (
-                                tap_button("Menu", BackToMenu),
+                                tap_button(with_icon(icons::MENU, "Menu"), BackToMenu),
                                 ButtonRole::Menu,
                                 HudMenuButton
                             ),
@@ -247,14 +251,19 @@ fn update_hud(
                     continue;
                 };
                 let run = &run.0;
-                text.0 = if run.goal_unlocked() {
-                    format!("Coins {}  -  Goal open!", run.coins)
-                } else {
-                    format!("Coins {} / {}", run.coins, run.coins_required)
-                };
+                text.0 = coins_text(run.coins, run.coins_required, run.goal_unlocked());
                 color.0 = if run.goal_unlocked() { OPEN } else { TEXT };
             }
         }
+    }
+}
+
+/// The coins line: how many of those needed, then just how many once the goal is open.
+fn coins_text(coins: u32, required: u32, open: bool) -> String {
+    if open {
+        format!("{} {coins}  {}", icons::COIN, icons::OPEN)
+    } else {
+        format!("{} {coins} / {required}", icons::COIN)
     }
 }
 
@@ -333,8 +342,7 @@ fn spawn_results(
 
         if let Some(win) = &last_win {
             let report = win.report;
-            // This run's stars: gold if new, white if earned before, dim if missed. (ASCII
-            // only: Bevy's built-in font has no star glyphs.)
+            // This run's stars: gold if new, white if earned before, dim if missed.
             panel
                 .spawn(Node {
                     column_gap: px(12),
@@ -351,8 +359,7 @@ fn spawn_results(
                         } else {
                             DIM
                         };
-                        let star = if report.run_stars[i] { "[*]" } else { "[ ]" };
-                        row.spawn(coloured_label(format!("{star} {name}"), 28.0, colour));
+                        row.spawn(coloured_label(with_icon(star_mark(report.run_stars[i]), name), 28.0, colour));
                     }
                     row.spawn(label(
                         format!("   {} / 3 on this level", star_count(report.level_stars)),
@@ -377,10 +384,10 @@ fn spawn_results(
                     for (i, entry) in top_ten.iter().enumerate() {
                         let mine = report.rank == Some(i);
                         let row = format!(
-                            "{:>2}. {:<12} {}* {:>7}  {} coins",
+                            "{:>2}. {:<12} {} {:>7}  {} coins",
                             i + 1,
                             entry.profile,
-                            entry.stars,
+                            star_total(entry.stars),
                             format_elapsed(time_limit, entry.time_left),
                             entry.coins
                         );
@@ -404,19 +411,19 @@ fn spawn_results(
                 // South does the obvious thing.
                 if won {
                     buttons.spawn((
-                        button("Next  (Enter)", NextLevel),
+                        button(with_icon(icons::SKIP, "Next  (Enter)"), NextLevel),
                         ButtonRole::Go,
                         DefaultFocus,
                     ));
-                    buttons.spawn((button("Retry  (R)", RetryLevel), ButtonRole::Redo));
+                    buttons.spawn((button(with_icon(icons::RETRY, "Retry  (R)"), RetryLevel), ButtonRole::Redo));
                 } else {
                     buttons.spawn((
-                        button("Retry  (Enter / R)", RetryLevel),
+                        button(with_icon(icons::RETRY, "Retry  (Enter / R)"), RetryLevel),
                         ButtonRole::Redo,
                         DefaultFocus,
                     ));
                 }
-                buttons.spawn((button("Menu  (Esc)", BackToMenu), ButtonRole::Menu));
+                buttons.spawn((button(with_icon(icons::MENU, "Menu  (Esc)"), BackToMenu), ButtonRole::Menu));
             });
     });
 }
@@ -424,6 +431,7 @@ fn spawn_results(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::icons::{COIN, OPEN};
 
     #[test]
     fn hud_clears_without_a_run() {
@@ -475,6 +483,12 @@ mod tests {
         world.remove_resource::<CalibrationCountdown>();
         world.run_system_cached(show_calibration_prompt).unwrap();
         assert_eq!(world.get::<Node>(prompt).unwrap().display, Display::None);
+    }
+
+    #[test]
+    fn coins_and_the_open_goal_are_icons() {
+        assert_eq!(coins_text(2, 3, false), format!("{COIN} 2 / 3"));
+        assert_eq!(coins_text(3, 3, true), format!("{COIN} 3  {OPEN}"));
     }
 
     #[test]

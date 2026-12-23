@@ -344,7 +344,7 @@ fn start_when_level_sets_load(
                     ..default()
                 },
                 children![crate::ui::label(
-                    format!("Couldn't load {}. See the log for why.", failed.join(", ")),
+                    loading_error(&failed),
                     28.0,
                 )],
             ));
@@ -368,6 +368,19 @@ fn start_when_level_sets_load(
         return;
     }
     crate::menu::open_menu(&save.0, &mut next_state, &mut next_screen);
+}
+
+/// What the loading screen says when files won't load.
+fn loading_error(files: &[&str]) -> String {
+    let again = if cfg!(target_family = "wasm") {
+        "Reload the page"
+    } else {
+        "Restart the game"
+    };
+    format!(
+        "Couldn't load {}.\n{again} to try again. The log says why.",
+        files.join(", ")
+    )
 }
 
 fn spawn_current_level(

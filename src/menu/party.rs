@@ -7,11 +7,12 @@ use bevy::prelude::*;
 
 use super::{ShowScreen, screen_root};
 use crate::{
+    icons,
     minigames::putt::StartCourse,
     party::{Device, MAX_PLAYERS, Member, Party, pressed_device},
     save::Save,
     state::MenuScreen,
-    ui::{ButtonRole, DefaultFocus, button, label},
+    ui::{ButtonRole, DefaultFocus, button, label, with_icon},
 };
 
 /// What this screen's buttons do; also a component on each, so tests can find them.
@@ -153,10 +154,10 @@ fn rebuild(
             .with_children(|row| {
                 if !setup.picked.is_empty() {
                     let action = PartyAction::TeeOff;
-                    row.spawn((button("Tee off", action), action, ButtonRole::Go));
+                    row.spawn((button(with_icon(icons::PLAY, "Tee off"), action), action, ButtonRole::Go));
                 }
                 row.spawn((
-                    button("Back", ShowScreen(MenuScreen::LevelSelect)),
+                    button(with_icon(icons::BACK, "Back"), ShowScreen(MenuScreen::LevelSelect)),
                     ButtonRole::Menu,
                 ));
             });

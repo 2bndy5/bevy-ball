@@ -24,6 +24,8 @@ use bevy::{
     ui_widgets::{Activate, Button, ScrollArea, ScrollIntoView, TextInput, observe},
 };
 
+use crate::icons;
+
 /// Text colour used across the UI.
 pub const TEXT: Color = Color::srgb(0.95, 0.95, 0.95);
 const BUTTON_IDLE: Color = Color::srgba(1.0, 1.0, 1.0, 0.15);
@@ -82,12 +84,28 @@ pub fn coloured_label(text: impl Into<String>, size: f32, colour: Color) -> impl
     )
 }
 
-/// Stars as text, e.g. `[*][*][ ]`. (ASCII only: Bevy's built-in font has no star glyphs.)
+/// A star icon: filled if earned, else an outline.
+pub fn star_mark(earned: bool) -> char {
+    if earned {
+        icons::STAR
+    } else {
+        icons::STAR_OUTLINE
+    }
+}
+
+/// Three star icons.
 pub fn stars_text(stars: [bool; 3]) -> String {
-    stars
-        .iter()
-        .map(|&earned| if earned { "[*]" } else { "[ ]" })
-        .collect()
+    stars.into_iter().map(star_mark).collect()
+}
+
+/// A number of stars, e.g. in a total.
+pub fn star_total(count: u32) -> String {
+    format!("{count}{}", icons::STAR)
+}
+
+/// Text with an icon (see [`crate::icons`]) in front.
+pub fn with_icon(icon: char, text: &str) -> String {
+    format!("{icon} {text}")
 }
 
 /// A button that triggers `event` when activated (click, tap, Enter, or gamepad South).
@@ -377,12 +395,23 @@ mod tests {
     use bevy::input_focus::InputFocus;
 
     use super::*;
+    use crate::icons::{STAR, STAR_OUTLINE};
 
     #[derive(Event, Clone, Copy, Default)]
     struct Pressed;
 
     #[derive(Resource, Default)]
     struct Presses(u32);
+
+    #[test]
+    fn stars_are_icons() {
+        assert_eq!(
+            stars_text([true, false, true]),
+            String::from_iter([STAR, STAR_OUTLINE, STAR])
+        );
+        assert_eq!(star_total(12), format!("12{STAR}"));
+        assert_eq!(with_icon(STAR, "Best"), format!("{STAR} Best"));
+    }
 
     #[test]
     fn button_colours_follow_the_role() {

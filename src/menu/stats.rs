@@ -10,13 +10,14 @@ use bevy::prelude::*;
 
 use super::{ShowScreen, screen_root};
 use crate::{
+    icons,
     hud::format_elapsed,
     level::{LevelEntry, LevelRules, LevelSet, LevelSets},
     minigames::MiniGameKind,
     progress::{SaveData, Stars, course_key, level_key, star_count},
     save::Save,
     state::MenuScreen,
-    ui::{ButtonRole, DefaultFocus, button, button_with, label, scroll_column, stars_text},
+    ui::{ButtonRole, DefaultFocus, button, button_with, label, scroll_column, star_total, stars_text, with_icon},
 };
 
 /// The table's text size.
@@ -100,7 +101,7 @@ fn all_rows(sets: &LevelSets, set_assets: &Assets<LevelSet>) -> Vec<StatsRow> {
 
 /// One line of the table, its columns lined up (the UI font is monospaced).
 fn table_line(title: &str, stars: &str, best: &str, coins: &str) -> String {
-    format!("{title:<14} {stars:<9} {best:>10}  {coins:<5}")
+    format!("{title:<14} {stars:<5} {best:>10}  {coins:<5}")
 }
 
 /// The stars `profile` holds on a row's level.
@@ -167,10 +168,10 @@ fn top_ten(row: &StatsRow, rows: &[StatsRow], save: &SaveData) -> (String, Vec<S
             let lines = record.map_or(&[][..], |record| &record.top_ten);
             let lines = lines.iter().enumerate().map(|(i, entry)| {
                 format!(
-                    "{:>2}. {:<12} {}* {:>7}  {} coins",
+                    "{:>2}. {:<12} {} {:>7}  {} coins",
                     i + 1,
                     entry.profile,
-                    entry.stars,
+                    star_total(entry.stars),
                     format_elapsed(time_limit, entry.time_left),
                     entry.coins
                 )
@@ -251,7 +252,7 @@ fn spawn(mut commands: Commands, save: Res<Save>, mut view: ResMut<StatsView>) {
                 scroll_column(px(6)),
             ),
             (
-                button("Back  (Esc)", ShowScreen(MenuScreen::LevelSelect)),
+                button(with_icon(icons::BACK, "Back  (Esc)"), ShowScreen(MenuScreen::LevelSelect)),
                 ButtonRole::Menu,
             ),
         ],
@@ -308,7 +309,7 @@ fn rebuild(
                 content.spawn(label(line, 22.0));
             }
             content.spawn((
-                action_button("Close", StatsAction::CloseTopTen),
+                action_button(with_icon(icons::CLOSE, "Close"), StatsAction::CloseTopTen),
                 ButtonRole::Menu,
                 DefaultFocus,
             ));
@@ -486,8 +487,8 @@ mod tests {
             );
         };
         let table = texts(&mut app);
-        has(&table, "X [ ][ ][ ] -");
-        has(&table, "Y [*][*][*] 2 (par 3)");
+        has(&table, &format!("X {} -", stars_text([false; 3])));
+        has(&table, &format!("Y {} 2 (par 3)", stars_text([true; 3])));
         has(&table, "Putt course 4 (par 5)");
         has(&table, "3 / 9 stars");
         // Any putt row opens the course's top ten: here the first hole (row 1).

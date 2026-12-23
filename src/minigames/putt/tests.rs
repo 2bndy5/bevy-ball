@@ -363,7 +363,9 @@ fn buttons(app: &mut App) -> Vec<(String, bool)> {
         .iter(world)
         .filter_map(|(children, focus)| {
             let text = children.iter().find_map(|child| world.get::<Text>(child))?;
-            Some((text.0.clone(), focus))
+            // Without the icon in front.
+            let text = text.0.trim_start_matches(|c: char| !c.is_ascii() || c == ' ');
+            Some((text.to_string(), focus))
         })
         .collect()
 }

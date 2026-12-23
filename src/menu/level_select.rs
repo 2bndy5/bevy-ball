@@ -5,6 +5,7 @@ use bevy::prelude::*;
 use super::{PlayLevel, ShowScreen, screen_root};
 use crate::{
     hud::format_time,
+    icons,
     input::{MotionChoice, MotionReading, motion_wanted},
     level::{CurrentLevel, LevelEntry, LevelRules, LevelSet, LevelSets, TiltRules},
     minigames::MiniGameKind,
@@ -12,7 +13,7 @@ use crate::{
     progress::{PuttHole, level_key},
     save::Save,
     state::MenuScreen,
-    ui::{ButtonRole, DefaultFocus, button, button_with, label, scroll_column, stars_text},
+    ui::{ButtonRole, DefaultFocus, button, button_with, label, scroll_column, star_mark, star_total, stars_text, with_icon},
 };
 
 /// Tags a level button with the level it plays (so tests can find it).
@@ -36,7 +37,10 @@ pub struct LevelSelectActions;
 pub struct ToggleMotion;
 
 fn motion_label(on: bool) -> String {
-    format!("Motion: {}", if on { "On" } else { "Off" })
+    with_icon(
+        icons::MOTION,
+        &format!("Motion: {}", if on { "On" } else { "Off" }),
+    )
 }
 
 pub(super) fn build(app: &mut App) {
@@ -100,16 +104,16 @@ fn toggle_motion(
 }
 
 /// A level's three star goals for its tile, each marked if earned, e.g.
-/// `[*] 3 coins  [*] in 17 s  [ ] in 9 s`. Goals are kept as seconds *left*; the tile shows
+/// three stars, each with "3 coins", "17 s" or "9 s" beside it. Goals are kept as seconds *left*; the tile shows
 /// the time to finish within, to match the times taken shown everywhere else.
 fn goals_text(rules: &TiltRules, earned: [bool; 3]) -> String {
-    let mark = |i: usize| if earned[i] { "[*]" } else { "[ ]" };
+    let mark = |i: usize| star_mark(earned[i]);
     let within = |left: f32| {
         let time = format_time(rules.time_limit - left);
         time.strip_suffix(".0").map(str::to_string).unwrap_or(time)
     };
     format!(
-        "{} {} coins  {} in {} s  {} in {} s",
+        "{} {} coins  {} {} s  {} {} s",
         mark(0),
         rules.stars.coins,
         mark(1),
@@ -212,7 +216,10 @@ fn spawn(
         });
     }
     let footer = match &profile {
-        Some(name) => format!("Playing as {name}  ({}*)", save.0.profile_star_total(name)),
+        Some(name) => format!(
+            "Playing as {name}  ({})",
+            star_total(save.0.profile_star_total(name))
+        ),
         None => "No profile".to_string(),
     };
     commands.entity(root).with_children(|root| {
@@ -226,11 +233,11 @@ fn spawn(
         ))
         .with_children(|row| {
             row.spawn((
-                button("Stats", ShowScreen(MenuScreen::Stats)),
+                button(with_icon(icons::STATS, "Stats"), ShowScreen(MenuScreen::Stats)),
                 ButtonRole::Menu,
             ));
             row.spawn((
-                button("Change profile", ShowScreen(MenuScreen::Profiles)),
+                button(with_icon(icons::PROFILE, "Change profile"), ShowScreen(MenuScreen::Profiles)),
                 ButtonRole::Menu,
             ));
             // Only on devices with motion sensors.
@@ -245,6 +252,7 @@ fn spawn(
 mod tests {
     use bevy::ui_widgets::Activate;
 
+    use crate::icons::{STAR, STAR_OUTLINE};
     use super::*;
 
     #[test]
@@ -273,8 +281,8 @@ mod tests {
                 .find(|(_, text)| text.starts_with(start))
                 .unwrap_or_else(|| panic!("no {start} in {tiles:?}"))
         };
-        assert!(find("X\n").1.ends_with("par 2  best -  [ ][ ][ ]"));
-        assert!(find("Y\n").1.ends_with("par 3  best 3  [*][*][ ]"));
+        assert!(find("X\n").1.ends_with(&format!("par 2  best -  {}", stars_text([false; 3]))));
+        assert!(find("Y\n").1.ends_with(&format!("par 3  best 3  {}", stars_text([true, true, false]))));
         let (course, text) = find("Play the course");
         assert!(text.contains("2 holes  par 5"), "{text}");
         let entity = *course;
@@ -319,7 +327,9 @@ mod tests {
                 levels += 1;
             }
             if let Some(text) = app.world().get::<Text>(entity)
-                && ["bevy-ball", "Stats", "Change profile"].contains(&text.0.as_str())
+                && ["bevy-ball", "Stats", "Change profile"]
+                    .iter()
+                    .any(|fixed| text.0.ends_with(fixed))
             {
                 assert!(!inside(entity), "{} scrolls away", text.0);
                 fixed += 1;
@@ -342,15 +352,15 @@ mod tests {
         };
         assert_eq!(
             goals_text(&rules, [true, true, false]),
-            "[*] 3 coins  [*] in 17 s  [ ] in 9 s"
+            format!("{STAR} 3 coins  {STAR} 17 s  {STAR_OUTLINE} 9 s")
         );
-        assert!(goals_text(&rules, [false; 3]).starts_with("[ ] 3 coins"));
+        assert!(goals_text(&rules, [false; 3]).starts_with(&format!("{STAR_OUTLINE} 3 coins")));
         // Halves keep their decimal.
         let rules = TiltRules {
             time_limit: 45.5,
             ..rules
         };
-        assert!(goals_text(&rules, [false; 3]).contains("in 17.5 s"));
+        assert!(goals_text(&rules, [false; 3]).contains(" 17.5 s"));
     }
     use crate::{level::CurrentLevel, state::AppState};
 

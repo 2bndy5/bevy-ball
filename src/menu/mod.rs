@@ -183,7 +183,9 @@ pub(crate) mod tests {
             original::{Run, RunState},
         },
         save::Save,
+        icons::MOTION,
         state::{AppState, MiniGame},
+        ui::with_icon,
     };
 
     /// The menu with a level set of `levels` for "original" and the given profiles (the
@@ -300,6 +302,30 @@ pub(crate) mod tests {
         );
     }
 
+    /// No text on screen draws a star with ASCII, as `[*]`, `[ ]` or `3*`.
+    pub(super) fn assert_no_ascii_stars(app: &mut App) {
+        let mut texts = app.world_mut().query::<&Text>();
+        for text in texts.iter(app.world()) {
+            assert!(
+                !text.contains("[ ]") && !text.contains('*'),
+                "{:?}",
+                text.0
+            );
+        }
+    }
+
+    #[test]
+    fn no_ascii_stars_in_the_menu() {
+        let mut app = app_with_putt(&["Sam", "Al"]);
+        assert_no_ascii_stars(&mut app);
+        for screen in [MenuScreen::Stats, MenuScreen::Profiles, MenuScreen::Party] {
+            app.world_mut().trigger(ShowScreen(screen));
+            app.update();
+            app.update();
+            assert_no_ascii_stars(&mut app);
+        }
+    }
+
     #[test]
     fn full_flow_records_one_win() {
         use avian3d::prelude::CollisionStart;
@@ -367,6 +393,7 @@ pub(crate) mod tests {
             *app.world().resource::<State<OriginalPhase>>().get(),
             OriginalPhase::Results
         );
+        assert_no_ascii_stars(&mut app);
 
         // Back to the menu; exactly one top-ten entry was recorded.
         app.world_mut().trigger(BackToMenu);
@@ -461,7 +488,7 @@ pub(crate) mod tests {
             ..default()
         });
         reopen_level_select(&mut app);
-        assert_eq!(motion_toggle(&mut app).as_deref(), Some("Motion: Off"));
+        assert_eq!(motion_toggle(&mut app).as_deref(), Some(with_icon(MOTION, "Motion: Off").as_str()));
     }
 
     #[test]
@@ -509,7 +536,7 @@ pub(crate) mod tests {
             ..default()
         });
         reopen_level_select(&mut app);
-        assert_eq!(motion_toggle(&mut app).as_deref(), Some("Motion: On"));
+        assert_eq!(motion_toggle(&mut app).as_deref(), Some(with_icon(MOTION, "Motion: On").as_str()));
         let toggle = app
             .world_mut()
             .query_filtered::<Entity, With<level_select::MotionToggleButton>>()
@@ -519,12 +546,12 @@ pub(crate) mod tests {
             .trigger(bevy::ui_widgets::Activate { entity: toggle });
         app.update();
         assert_eq!(*app.world().resource::<MotionChoice>(), MotionChoice::Off);
-        assert_eq!(motion_toggle(&mut app).as_deref(), Some("Motion: Off"));
+        assert_eq!(motion_toggle(&mut app).as_deref(), Some(with_icon(MOTION, "Motion: Off").as_str()));
         app.world_mut()
             .trigger(bevy::ui_widgets::Activate { entity: toggle });
         app.update();
         assert_eq!(*app.world().resource::<MotionChoice>(), MotionChoice::On);
-        assert_eq!(motion_toggle(&mut app).as_deref(), Some("Motion: On"));
+        assert_eq!(motion_toggle(&mut app).as_deref(), Some(with_icon(MOTION, "Motion: On").as_str()));
     }
 
     pub(super) fn app(active_profile: Option<&str>) -> App {

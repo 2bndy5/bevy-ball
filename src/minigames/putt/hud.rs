@@ -8,11 +8,12 @@ use super::{
     round::{HoleScore, Round},
 };
 use crate::{
+    icons,
     menu::BackToMenu,
     party::{Device, Party},
     progress::stars_for_hole,
     state::MiniGame,
-    ui::{ButtonRole, DefaultFocus, TEXT, button, coloured_label, label, stars_text, tap_button},
+    ui::{ButtonRole, DefaultFocus, TEXT, button, coloured_label, label, stars_text, tap_button, with_icon},
 };
 
 /// How long an announcement stays up, in seconds.
@@ -78,7 +79,7 @@ fn spawn_hud(mut commands: Commands) {
             (HudField::Title, label("", 28.0)),
             (HudField::Turn, label("", 32.0)),
             // Tap-only (see `tap_button`): Space or a gamepad's South must not quit.
-            (tap_button("Menu", BackToMenu), ButtonRole::Menu),
+            (tap_button(with_icon(icons::MENU, "Menu"), BackToMenu), ButtonRole::Menu),
         ],
     ));
     commands.spawn((
@@ -103,7 +104,7 @@ fn spawn_hud(mut commands: Commands) {
             ..default()
         },
         BackgroundColor(Color::srgb(0.65, 0.2, 0.18)),
-        children![label("Cancel", 30.0)],
+        children![label(with_icon(icons::CLOSE, "Cancel"), 30.0)],
     ));
     commands.spawn((
         Name::new("Putt hint"),
@@ -233,7 +234,7 @@ fn spawn_handover(party: Res<Party>, mut commands: Commands) {
         panel("Handover", PuttPhase::Handover),
         children![
             label(format!("Pass to {name}"), 56.0),
-            (button("Ready", TakeTurn), ButtonRole::Go, DefaultFocus),
+            (button(with_icon(icons::PLAY, "Ready"), TakeTurn), ButtonRole::Go, DefaultFocus),
         ],
     ));
 }
@@ -262,7 +263,7 @@ fn result_text(round: &Round, party: &Party) -> Option<String> {
     })
 }
 
-/// A score as shown on the card: `3`, `10x` for a hole that wasn't sunk, `-` for one not
+/// A score as shown on the card: `3`, `10×` for a hole that wasn't sunk, `-` for one not
 /// played yet.
 fn score_text(score: Option<HoleScore>) -> String {
     match score {
@@ -270,7 +271,7 @@ fn score_text(score: Option<HoleScore>) -> String {
             strokes,
             sunk: true,
         }) => strokes.to_string(),
-        Some(HoleScore { strokes, .. }) => format!("{strokes}x"),
+        Some(HoleScore { strokes, .. }) => format!("{strokes}×"),
         None => "-".into(),
     }
 }
@@ -338,7 +339,7 @@ fn spawn_scorecard(
             root.spawn(label(heading, 56.0));
             root.spawn(label(format!("Par {}", round.par(0)), 28.0));
             let stars = stars_for_hole(round.par(0), score.strokes, score.sunk);
-            root.spawn(coloured_label(stars_text(stars), 32.0, GOLD));
+            root.spawn(coloured_label(stars_text(stars), 48.0, GOLD));
         } else {
             let heading = if over {
                 result_text(round, &party).unwrap_or_else(|| "Course done".into())
@@ -372,10 +373,10 @@ fn spawn_scorecard(
         })
         .with_children(|row| {
             if !over {
-                row.spawn((button("Next hole", NextHole), ButtonRole::Go, DefaultFocus));
+                row.spawn((button(with_icon(icons::SKIP, "Next hole"), NextHole), ButtonRole::Go, DefaultFocus));
             } else if course.is_some() {
                 row.spawn((
-                    button("Play again", PlayAgain),
+                    button(with_icon(icons::PLAY, "Play again"), PlayAgain),
                     ButtonRole::Go,
                     DefaultFocus,
                 ));
@@ -384,17 +385,17 @@ fn spawn_scorecard(
                 // whichever they more likely want.
                 let has_next = levels.has_next();
                 if has_next {
-                    let mut next = row.spawn((button("Next hole", NextHole), ButtonRole::Go));
+                    let mut next = row.spawn((button(with_icon(icons::SKIP, "Next hole"), NextHole), ButtonRole::Go));
                     if sunk {
                         next.insert(DefaultFocus);
                     }
                 }
-                let mut retry = row.spawn((button("Retry", PlayAgain), ButtonRole::Redo));
+                let mut retry = row.spawn((button(with_icon(icons::RETRY, "Retry"), PlayAgain), ButtonRole::Redo));
                 if !(has_next && sunk) {
                     retry.insert(DefaultFocus);
                 }
             }
-            row.spawn((button("Menu", BackToMenu), ButtonRole::Menu));
+            row.spawn((button(with_icon(icons::MENU, "Menu"), BackToMenu), ButtonRole::Menu));
         });
     });
 }
@@ -427,7 +428,7 @@ mod tests {
                 "Hole            1    2   Total",
                 "Par             2    3       5",
                 "Ana             2    -       2",
-                "Bo            10x    -      10",
+                "Bo            10×    -      10",
                 "Maximiliana1    2    -       2",
             ]
         );

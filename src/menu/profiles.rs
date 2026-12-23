@@ -16,10 +16,11 @@ use bevy::{
 
 use super::{ShowScreen, screen_root};
 use crate::{
+    icons,
     progress::MAX_NAME_LEN,
     save::{Save, SaveNotice},
     state::MenuScreen,
-    ui::{ButtonRole, DefaultFocus, Focusable, button, coloured_label, label},
+    ui::{ButtonRole, DefaultFocus, Focusable, button, coloured_label, label, star_total, with_icon},
 };
 
 /// Everything a button on this screen can do. It's both the event the button triggers and a
@@ -148,7 +149,7 @@ fn spawn(mut commands: Commands, notice: Option<Res<SaveNotice>>) {
                         BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.4)),
                         BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.3)),
                     ),
-                    (action_button("Add", ProfileAction::Add), ButtonRole::Go),
+                    (action_button(with_icon(icons::ADD, "Add"), ProfileAction::Add), ButtonRole::Go),
                 ],
             ),
             (
@@ -233,8 +234,8 @@ fn rebuild_list(
                 continue;
             }
             let active = save.0.active_profile.as_deref() == Some(name.as_str());
-            let stars = save.0.profile_star_total(name);
-            let text = format!("{}{name}  ({stars}*)", if active { "> " } else { "" });
+            let stars = star_total(save.0.profile_star_total(name));
+            let text = format!("{}{name}  ({stars})", if active { "> " } else { "" });
             row.with_children(|row| {
                 let select = row
                     .spawn(action_button(text, ProfileAction::Select(i)))
@@ -245,7 +246,7 @@ fn rebuild_list(
                 }
                 let delete = row
                     .spawn((
-                        action_button("Delete", ProfileAction::Delete(i)),
+                        action_button(with_icon(icons::DELETE, "Delete"), ProfileAction::Delete(i)),
                         ButtonRole::Redo,
                     ))
                     .id();
