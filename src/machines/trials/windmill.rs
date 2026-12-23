@@ -155,6 +155,34 @@ fn both_windmill_routes_reach_the_cup() {
     assert!(gateway < lane, "the gateway is a shortcut");
 }
 
+/// A ball that stops before the gateway is brushed by every sail that passes. There must still be
+/// time to aim.
+#[test]
+fn passing_sails_leave_time_to_aim() {
+    let mut mill = Course::new(HOLE);
+    for x in [424.0, 428.0, 432.0] {
+        for y in [-20.0, 0.0, 20.0] {
+            mill.place(Vec3::new(x, y, 0.0));
+            let (mut from, mut calm, mut longest) = (mill.at(), 0.0f32, 0.0f32);
+            for _ in 0..(12.0 * RATE) as usize {
+                mill.run(1.5 / RATE);
+                if knocked_away(from_map(from), from_map(mill.at())) {
+                    // As in the game: wait for it to stop, then aim afresh.
+                    mill.roll_out(|_| false);
+                    (from, calm) = (mill.at(), 0.0);
+                }
+                calm += 1.0 / RATE;
+                longest = longest.max(calm);
+            }
+            println!(
+                "  from {x}, {y}: {longest:.1} s to aim, at {:.0}",
+                mill.at()
+            );
+            assert!(longest > 5.0, "only {longest:.1} s from {x}, {y}");
+        }
+    }
+}
+
 // The full trials: run them with `nur trials`.
 
 #[test]

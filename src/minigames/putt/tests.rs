@@ -538,13 +538,16 @@ fn leaving_clears_the_round() {
     assert!(holes["putt/a.map"].contains_key("Ana"), "Ana had finished");
 }
 
-/// Something pushes the current player's ball, at this speed.
-fn push(app: &mut App, speed: f32) {
+/// Something pushes the current player's ball this far.
+fn push(app: &mut App, metres: f32) {
     let member = current(app);
-    let mut query = app.world_mut().query::<(&PuttBall, &mut LinearVelocity)>();
-    for (ball, mut velocity) in query.iter_mut(app.world_mut()) {
+    let mut query = app
+        .world_mut()
+        .query::<(&PuttBall, &mut Transform, &mut LinearVelocity)>();
+    for (ball, mut at, mut velocity) in query.iter_mut(app.world_mut()) {
         if ball.member == member {
-            velocity.0 = Vec3::X * speed;
+            at.translation.x += metres;
+            velocity.0 = Vec3::X;
         }
     }
     app.update();
@@ -639,17 +642,13 @@ fn a_small_nudge_does_not_drop_the_aim() {
     // would leave no time to putt.
     let mut app = aiming_from_a_lie();
     let aim = app.world().resource::<aim::Aim>().0;
-    for _ in 0..5 {
-        push(&mut app, 0.3);
+    for _ in 0..4 {
+        push(&mut app, 0.1);
         assert_eq!(phase(&app), PuttPhase::Aiming);
         assert_eq!(app.world().resource::<aim::Aim>().0, aim);
     }
     // But many nudges can add up. If it falls then, it goes back to where it lay.
-    let mut balls_query = app.world_mut().query::<(&PuttBall, &mut Transform)>();
-    let (_, mut at) = balls_query.single_mut(app.world_mut()).unwrap();
-    at.translation = LIE + Vec3::X * (BALL_RADIUS + 0.01);
-    app.update();
-    app.update();
+    push(&mut app, 0.2);
     assert_eq!(phase(&app), PuttPhase::Rolling);
     app.world_mut().trigger(OffCourse { member: 0 });
     app.update();

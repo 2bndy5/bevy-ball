@@ -15,6 +15,7 @@ use crate::{
     minigames::{
         MiniGameKind,
         putt::{
+            knocked_away,
             physics::{self, OffCourse, PuttBall, Resting, Sunk, launch, surface},
             shot::{MAX_SPEED, MIN_SPEED, Shot},
         },

@@ -118,7 +118,7 @@ open lane went downstream. The real one must keep these:
   *wide* the sails are, hardly on their weight, push or speed: at 0.6 m, 108 of 180.
 - A ball stopped against stopped sails (about 1 shot in 100) is returned with no extra stroke. A
   ball the sails knock away while its player is aiming just rolls again, also for free. Small nudges
-  don't drop the aim: in front of the gateway every sail gives one.
+  (less than a ball's width) don't drop the aim: in front of the gateway every sail gives one.
 - **Tunnels:** balls stop on flat floors, and flat corners catch them however steep the straights
   are. Straights fall at least 1 in 6 and corners more, checked by `tools/tunnels.nu`. All 180
   shots came out of the right end.

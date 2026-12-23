@@ -8,7 +8,7 @@
 //! - [`aim`]: reading the player's device, and the arrow.
 //! - [`physics`]: rolling to a stop, the cup, leaving the course.
 //! - [`hud`]: everything on screen.
-use avian3d::prelude::{Collider, LinearVelocity, SimpleCollider};
+use avian3d::prelude::{Collider, SimpleCollider};
 use bevy::{ecs::system::SystemParam, prelude::*};
 use bevy_trenchbroom::physics::SceneCollidersReady;
 
@@ -45,8 +45,11 @@ const ENJOY_SECS: f32 = 1.2;
 const CAMERA_DISTANCE: f32 = 5.5;
 const CAMERA_HEIGHT: f32 = 3.2;
 
-/// A ball that's suddenly this fast (m/s) while its player aims has been knocked away.
-const KNOCK_SPEED: f32 = 0.5;
+/// Whether a ball that lay at `from` while its player aimed has been knocked away: moved by more
+/// than its own width. (Not how fast it is: a passing sail can jolt it without moving it far.)
+pub fn knocked_away(from: Vec3, at: Vec3) -> bool {
+    (at - from).xz().length() > 2.0 * BALL_RADIUS
+}
 
 /// Where a round of putt is at.
 #[derive(SubStates, Default, Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -532,7 +535,7 @@ fn notice_push(
     phase: Res<State<PuttPhase>>,
     mut lie: Local<Option<(Entity, Vec3)>>,
     party: Option<Res<Party>>,
-    mut balls: Query<(Entity, &PuttBall, &Transform, &LinearVelocity, &mut Resting)>,
+    mut balls: Query<(Entity, &PuttBall, &Transform, &mut Resting)>,
     mut aiming: ResMut<aim::Aiming>,
     mut aim: ResMut<aim::Aim>,
     mut next_phase: ResMut<NextState<PuttPhase>>,
@@ -543,7 +546,7 @@ fn notice_push(
     if !matches!(*next_phase, NextState::Unchanged) {
         return;
     }
-    for (entity, ball, at, velocity, mut resting) in &mut balls {
+    for (entity, ball, at, mut resting) in &mut balls {
         if ball.member != party.current {
             continue;
         }
@@ -553,9 +556,7 @@ fn notice_push(
             _ => at.translation,
         };
         *lie = Some((entity, from));
-        // Not up and down: a ball that was just put down settles a little.
-        let moved = (at.translation - from).xz().length();
-        if velocity.xz().length() < KNOCK_SPEED && moved < BALL_RADIUS {
+        if !knocked_away(from, at.translation) {
             continue;
         }
         *resting = Resting::default();
