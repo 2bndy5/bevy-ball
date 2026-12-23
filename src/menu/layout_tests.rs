@@ -1,6 +1,11 @@
 //! Whether the menu fits its window: these run Bevy's real UI layout, with the real font, but
 //! draw nothing.
 use bevy::{
+    input::{
+        ButtonState,
+        keyboard::{Key, KeyboardInput},
+        mouse::MouseButtonInput,
+    },
     input_focus::InputFocus,
     prelude::*,
     ui_widgets::ScrollArea,
@@ -384,4 +389,171 @@ fn putt_scorecards_fit() {
             );
         }
     }
+}
+
+/// A press or release of a key, sent the way the windowing system does, so that whatever
+/// listens for keys gets it.
+fn key(app: &mut App, key_code: KeyCode, logical_key: Key, state: ButtonState) {
+    let window = window(app);
+    app.world_mut().write_message(KeyboardInput {
+        key_code,
+        logical_key,
+        state,
+        text: None,
+        repeat: false,
+        window,
+    });
+    app.update();
+}
+
+/// A press or release of the mouse, likewise.
+fn click(app: &mut App, state: ButtonState) {
+    let input = MouseButtonInput {
+        button: MouseButton::Left,
+        state,
+        window: window(app),
+    };
+    app.world_mut().write_message(input);
+    app.world_mut()
+        .write_message(bevy::window::WindowEvent::from(input));
+    app.update();
+}
+
+fn window(app: &mut App) -> Entity {
+    app.world_mut()
+        .query_filtered::<Entity, With<PrimaryWindow>>()
+        .single(app.world())
+        .expect("a window")
+}
+
+/// Two players, asked which controller the first will use.
+fn asking() -> App {
+    use super::party::PartyAction;
+    let mut app = laid_out((844, 390), &["Ana", "Bo"]);
+    app.world_mut().spawn(Gamepad::default());
+    open_page(&mut app, Putt);
+    app.world_mut().trigger(ShowScreen(MenuScreen::Party));
+    settle(&mut app);
+    app.world_mut().trigger(PartyAction::Toggle(1));
+    settle(&mut app);
+    app.world_mut().trigger(PartyAction::TeeOff);
+    for _ in 0..3 {
+        app.update();
+    }
+    assert_eq!(answers(&app), Some(0));
+    app
+}
+
+/// How many players have answered, if they're being asked.
+fn answers(app: &App) -> Option<usize> {
+    app.world().resource::<super::party::PartySetup>().answers()
+}
+
+#[test]
+fn enter_and_space_answer_the_controller_question() {
+    for (code, logical) in [(KeyCode::Enter, Key::Enter), (KeyCode::Space, Key::Space)] {
+        let mut app = asking();
+        key(&mut app, code, logical.clone(), ButtonState::Pressed);
+        key(&mut app, code, logical, ButtonState::Released);
+        assert_eq!(answers(&app), Some(1), "{code:?}");
+    }
+}
+
+#[test]
+fn clicking_back_does_not_answer_the_controller_question() {
+    let mut app = asking();
+    // Ana answers with a key; Bo clicks Back.
+    key(
+        &mut app,
+        KeyCode::KeyX,
+        Key::Character("x".into()),
+        ButtonState::Pressed,
+    );
+    key(
+        &mut app,
+        KeyCode::KeyX,
+        Key::Character("x".into()),
+        ButtonState::Released,
+    );
+    assert_eq!(answers(&app), Some(1));
+    let window = window(&mut app);
+    // On the Back arrow, at the top left.
+    let moved = CursorMoved {
+        window,
+        position: Vec2::new(35.0, 35.0),
+        delta: None,
+    };
+    app.world_mut().write_message(moved.clone());
+    app.world_mut()
+        .write_message(bevy::window::WindowEvent::from(moved));
+    app.update();
+    app.update();
+    click(&mut app, ButtonState::Pressed);
+    click(&mut app, ButtonState::Released);
+    app.update();
+    assert_eq!(answers(&app), None, "back to the players");
+    assert!(
+        app.world().get_resource::<crate::party::Party>().is_none(),
+        "the course must not start"
+    );
+}
+
+#[test]
+fn putt_bests_stay_on_one_line() {
+    use crate::save::Save;
+    let mut app = laid_out((390, 844), &["Ana"]);
+    let holes: Vec<String> = {
+        let sets = app.world().resource::<crate::level::LevelSets>();
+        let assets = app.world().resource::<Assets<crate::level::LevelSet>>();
+        super::levels_of(Putt, Some(sets), Some(assets))
+            .iter()
+            .map(|hole| hole.file.clone())
+            .collect()
+    };
+    let course = crate::progress::course_key(&holes.iter().map(String::as_str).collect::<Vec<_>>());
+    let save = &mut app.world_mut().resource_mut::<Save>().0;
+    save.record_course(&course, "Ana", 24);
+    open_page(&mut app, Putt);
+    app.world_mut().trigger(ShowScreen(MenuScreen::Stats));
+    settle(&mut app);
+    app.update();
+    let scale = app.world().resource::<UiScale>().0;
+    let mut texts = app.world_mut().query::<(&ComputedNode, &Text)>();
+    let (node, text) = texts
+        .iter(app.world())
+        .find(|(_, text)| text.0.starts_with("24 (par"))
+        .expect("the course's best");
+    assert!(
+        node.size().y < 20.0 * 1.8 * scale,
+        "{} wraps: {}",
+        text.0,
+        node.size().y
+    );
+}
+
+#[test]
+fn profiles_opens_with_the_active_one_in_view() {
+    use super::profiles::ProfileAction;
+    use crate::save::Save;
+    let mut app = laid_out((844, 390), &many());
+    app.world_mut().resource_mut::<Save>().0.active_profile = Some("Gus".into());
+    app.world_mut().trigger(ShowScreen(MenuScreen::Profiles));
+    settle(&mut app);
+    for _ in 0..3 {
+        app.update();
+    }
+    let mut lists = app
+        .world_mut()
+        .query_filtered::<(&ComputedNode, &UiGlobalTransform), With<ScrollArea>>();
+    let (node, place) = lists.single(app.world()).expect("one list");
+    let list = rect(node, place);
+    let mut rows = app
+        .world_mut()
+        .query::<(&ProfileAction, &ComputedNode, &UiGlobalTransform)>();
+    let (_, node, place) = rows
+        .iter(app.world())
+        .find(|(action, ..)| **action == ProfileAction::Select(7))
+        .expect("the last profile's row");
+    let row = rect(node, place);
+    assert!(row.max.y <= list.max.y + 1.0, "{row:?} outside {list:?}");
 }

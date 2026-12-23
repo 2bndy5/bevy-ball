@@ -16,7 +16,7 @@ use bevy::{
 
 use super::{
     ProfilesReturn, ShowScreen,
-    frame::{Header, spawn_frame, tile_line, tile_node},
+    frame::{BackButton, Header, spawn_frame, tile_line, tile_node},
 };
 use crate::{
     icons,
@@ -183,12 +183,14 @@ fn spawn(mut commands: Commands, save: Res<Save>, notice: Option<Res<SaveNotice>
 }
 
 /// Refills the profile list when the profiles or the pending delete change.
+#[allow(clippy::too_many_arguments)]
 fn rebuild_list(
     save: Res<Save>,
     pending: Res<PendingDelete>,
     mut after: ResMut<FocusAfterRebuild>,
     lists: Query<(Entity, Ref<ProfileList>)>,
     name_boxes: Query<Entity, With<NameBox>>,
+    back: Query<Entity, With<BackButton>>,
     mut focus: ResMut<InputFocus>,
     mut commands: Commands,
 ) {
@@ -197,6 +199,13 @@ fn rebuild_list(
     };
     if !(marker.is_added() || save.is_changed() || pending.is_changed()) {
         return;
+    }
+    if save.0.active_profile.is_none() {
+        // The active profile was deleted. There's nowhere to go back to until one is picked,
+        // which leaves this screen.
+        for back in &back {
+            commands.entity(back).despawn();
+        }
     }
     let opening = marker.is_added();
     let wanted = save
@@ -261,22 +270,22 @@ fn rebuild_list(
             let stars = star_total(save.0.profile_star_total(name));
             let text = format!("{}{name}", if active { "> " } else { "" });
             row.with_children(|row| {
-                let select = row
-                    .spawn((
-                        button_sized(
-                            tile_line(label(text, 24.0), label(stars, 22.0)),
-                            ProfileAction::Select(i),
-                            Node {
-                                flex_grow: 1.0,
-                                ..tile_node()
-                            },
-                        ),
+                let mut select = row.spawn((
+                    button_sized(
+                        tile_line(label(text, 24.0), label(stars, 22.0)),
                         ProfileAction::Select(i),
-                    ))
-                    .id();
+                        Node {
+                            flex_grow: 1.0,
+                            ..tile_node()
+                        },
+                    ),
+                    ProfileAction::Select(i),
+                ));
                 // When the screen opens, start on the active profile (else the first).
+                // `DefaultFocus` also scrolls it into view.
                 if (opening && i == wanted) || target == Some(FocusTarget::Select(i)) {
-                    focus.set(select, navigated);
+                    select.insert(DefaultFocus);
+                    focus.set(select.id(), navigated);
                 }
                 let delete = row
                     .spawn((

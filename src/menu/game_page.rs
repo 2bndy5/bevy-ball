@@ -113,9 +113,9 @@ fn toggle_motion(
     }
 }
 
-/// A level's three star goals for its tile, each marked if earned, e.g.
-/// three stars, each with "3 coins", "17 s" or "9 s" beside it. Goals are kept as seconds *left*; the tile shows
-/// the time to finish within, to match the times taken shown everywhere else.
+/// A level's three star goals for its tile ("3 coins", "17 s", "9 s"), each after a star that's
+/// filled in if earned. Goals are kept as seconds *left*; the tile shows the time to finish
+/// within, to match the times taken shown everywhere else.
 fn goals_text(rules: &TiltRules, earned: [bool; 3]) -> String {
     let mark = |i: usize| star_mark(earned[i]);
     let within = |left: f32| {

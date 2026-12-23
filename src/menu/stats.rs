@@ -138,7 +138,9 @@ fn table_line(cells: Cells) -> impl Bundle {
             };
             cell(cells.title, auto(), 1.0, Justify::Left);
             cell(cells.stars, px(84), 0.0, Justify::Left);
-            cell(cells.best, px(110), 0.0, Justify::Right);
+            // Putt's "24 (par 21)" is longer, but putt has no coins.
+            let best = if cells.coins.is_some() { 110 } else { 136 };
+            cell(cells.best, px(best), 0.0, Justify::Right);
             if let Some(coins) = cells.coins {
                 cell(coins, px(36), 0.0, Justify::Right);
             }

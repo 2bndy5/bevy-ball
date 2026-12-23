@@ -3,16 +3,16 @@
 //! First you pick up to four profiles. Then, if there's more than one player and a gamepad is
 //! connected, each player presses a button on what they'll use; two may press the same one, to
 //! share it. What the screen shows is rebuilt from [`PartySetup`] whenever that changes.
-use bevy::prelude::*;
+use bevy::{prelude::*, ui::Pressed};
 
-use super::frame::{Header, spawn_frame, tile_node};
+use super::frame::{BackButton, Header, spawn_frame, tile_node};
 use crate::{
     icons,
     minigames::putt::StartCourse,
     party::{Device, MAX_PLAYERS, Member, Party, pressed_device},
     save::Save,
     state::MenuScreen,
-    ui::{ButtonRole, DefaultFocus, button, button_sized, label, with_icon},
+    ui::{ButtonRole, DefaultFocus, Focusable, button, button_sized, label, with_icon},
 };
 
 /// What this screen's buttons do; also a component on each, so tests can find them.
@@ -39,6 +39,12 @@ impl PartySetup {
     /// Whether players are being asked for their controllers.
     pub(super) fn asking(&self) -> bool {
         self.devices.is_some()
+    }
+
+    /// How many players have answered so far, if they're being asked.
+    #[cfg(test)]
+    pub(super) fn answers(&self) -> Option<usize> {
+        self.devices.as_ref().map(Vec::len)
     }
 
     /// Goes back to picking players.
@@ -102,6 +108,7 @@ fn rebuild(
     setup: Res<PartySetup>,
     contents: Query<Entity, With<PartyContent>>,
     footers: Query<Entity, With<PartyFooter>>,
+    back: Query<Entity, With<BackButton>>,
     mut commands: Commands,
 ) {
     let (Ok(content), Ok(footer)) = (contents.single(), footers.single()) else {
@@ -117,7 +124,11 @@ fn rebuild(
         .as_ref()
         .and_then(|devices| setup.picked.get(devices.len()))
     {
-        // No buttons here: any press answers the question.
+        // Any press answers the question, so nothing may have focus: Enter or a gamepad's A
+        // would press that too. (Back can still be clicked.)
+        for back in &back {
+            commands.entity(back).remove::<Focusable>();
+        }
         commands.entity(content).with_children(|content| {
             for (text, size) in [
                 (
@@ -134,6 +145,9 @@ fn rebuild(
             }
         });
         return;
+    }
+    for back in &back {
+        commands.entity(back).insert(Focusable);
     }
     commands.entity(content).with_children(|list| {
         list.spawn(label("Up to four, in playing order", 20.0));
@@ -229,6 +243,7 @@ fn ask_for_devices(
     mouse: Option<Res<ButtonInput<MouseButton>>>,
     touches: Option<Res<Touches>>,
     gamepads: Query<(Entity, &Gamepad)>,
+    pressed_buttons: Query<(), With<Pressed>>,
     mut setup: ResMut<PartySetup>,
     mut commands: Commands,
 ) {
@@ -243,6 +258,10 @@ fn ask_for_devices(
     let Some(device) = pressed_device(&keys, &mouse, &touches, &gamepads) else {
         return;
     };
+    // A click or tap on the Back button isn't an answer.
+    if device == Device::KeyboardPointer && !pressed_buttons.is_empty() {
+        return;
+    }
     let PartySetup {
         picked,
         devices: Some(devices),
@@ -403,5 +422,22 @@ mod tests {
             *app.world().resource::<State<AppState>>().get(),
             AppState::Playing
         );
+    }
+
+    #[test]
+    fn the_a_button_answers_too() {
+        let mut app = party_app(&["Ana", "Bo", "Cy"]);
+        let pad = app.world_mut().spawn(Gamepad::default()).id();
+        act(&mut app, PartyAction::Toggle(1));
+        act(&mut app, PartyAction::Toggle(2));
+        act(&mut app, PartyAction::TeeOff);
+        app.world_mut()
+            .get_mut::<Gamepad>(pad)
+            .unwrap()
+            .digital_mut()
+            .press(GamepadButton::South);
+        app.update();
+        let devices = &app.world().resource::<PartySetup>().devices;
+        assert_eq!(*devices, Some(vec![Device::Gamepad(pad)]));
     }
 }

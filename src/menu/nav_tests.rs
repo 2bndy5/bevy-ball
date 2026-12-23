@@ -3,6 +3,7 @@ use bevy::{input_focus::InputFocus, prelude::*, ui_widgets::Activate};
 
 use super::{
     Back, BackToMenu, MenuGame, OpenGame, PlayLevel, ShowScreen,
+    frame::BackButton,
     game_page::{CourseButton, LevelButton},
     home::GameCard,
     party::PartyAction,
@@ -142,8 +143,14 @@ fn back_waits_for_a_profile() {
     let mut app = app_with_putt(&["Sam", "Al"]);
     open_page(&mut app, Putt);
     send(&mut app, ShowScreen(MenuScreen::Profiles));
+    let arrows = |app: &mut App| {
+        let mut arrows = app.world_mut().query::<&BackButton>();
+        arrows.iter(app.world()).count()
+    };
+    assert_eq!(arrows(&mut app), 1);
     send(&mut app, ProfileAction::Delete(0));
     send(&mut app, ProfileAction::ConfirmDelete(true));
+    assert_eq!(arrows(&mut app), 0, "it would do nothing");
     send(&mut app, Back);
     assert_eq!(screen(&app), MenuScreen::Profiles);
     send(&mut app, ProfileAction::Select(0));

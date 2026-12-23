@@ -25,6 +25,10 @@ pub struct FrameHeader;
 #[derive(Component, Debug)]
 pub struct FrameFooter;
 
+/// The header's Back button.
+#[derive(Component, Debug)]
+pub struct BackButton;
+
 /// What a screen's header shows.
 #[derive(Debug, Default)]
 pub struct Header {
@@ -79,7 +83,7 @@ pub fn spawn_frame(commands: &mut Commands, screen: MenuScreen, header: Header) 
         .spawn((FrameHeader, wide.clone(), ChildOf(root)))
         .with_children(|row| {
             if header.back {
-                row.spawn((icon_button(icons::BACK, Back), ButtonRole::Menu));
+                row.spawn((BackButton, icon_button(icons::BACK, Back), ButtonRole::Menu));
             }
             row.spawn((
                 label(header.title, 32.0),
