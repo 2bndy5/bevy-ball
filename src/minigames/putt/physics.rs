@@ -12,7 +12,7 @@ use crate::{
 };
 
 /// How quickly a rolling ball slows down, in m/s².
-pub const ROLL_DECELERATION: f32 = 1.5;
+pub const ROLL_DECELERATION: f32 = 0.8;
 /// Slower than this (m/s) counts as still...
 const STILL_SPEED: f32 = 0.05;
 /// ...and after this many seconds of being still, the ball is at rest.
@@ -97,6 +97,8 @@ pub fn surface() -> impl Bundle {
         // `Min`: use this instead of averaging it with the wall's own (default) friction.
         Friction::new(0.1).with_combine_rule(CoefficientCombine::Min),
         WallBounce(0.7),
+        // `roll_to_a_stop` does all the slowing down; damping the spin would add to it.
+        AngularDamping(0.0),
     )
 }
 
@@ -295,16 +297,23 @@ mod tests {
 
     #[test]
     fn a_putt_rolls_to_rest() {
-        let (mut app, ball) = putt(18.0, 7.0);
+        let (mut app, ball) = putt(18.0, 4.0);
         // Off to the side, clear of the cup.
         app.world_mut()
             .get_mut::<Transform>(ball)
             .unwrap()
             .translation
             .x = 5.0;
-        run(&mut app, 10.0);
+        run(&mut app, 8.0);
         let stopped = position(&app, ball);
-        assert!((8.0..20.0).contains(&(18.0 - stopped.z)), "{stopped}");
+        // v^2 / 2a: nothing but `ROLL_DECELERATION` slows it.
+        let expected = 4.0 * 4.0 / (2.0 * ROLL_DECELERATION);
+        let rolled = 18.0 - stopped.z;
+        assert!((rolled - expected).abs() < 0.3, "{rolled} for {expected}");
+        assert!(
+            rolled > 9.0,
+            "a medium putt crosses most of a hole: {rolled}"
+        );
         assert!(app.world().get::<Resting>(ball).unwrap().at_rest());
         run(&mut app, 1.0);
         assert!(position(&app, ball).distance(stopped) < 0.01);

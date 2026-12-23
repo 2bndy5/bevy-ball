@@ -120,7 +120,11 @@ impl Plugin for PuttPlugin {
                     aim::turn_camera
                         .run_if(in_state(PuttPhase::Aiming).or_else(in_state(PuttPhase::Rolling))),
                     aim::locate_ball,
-                    aim::read_aim.run_if(in_state(PuttPhase::Aiming).and_then(not(phase_is_new))),
+                    // Also while the ball rolls: dragging turns the camera then.
+                    aim::read_aim.run_if(
+                        in_state(PuttPhase::Rolling)
+                            .or_else(in_state(PuttPhase::Aiming).and_then(not(phase_is_new))),
+                    ),
                     aim::draw_arrow,
                     watch_ball.run_if(in_state(PuttPhase::Rolling)),
                     quit,

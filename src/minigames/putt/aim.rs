@@ -6,22 +6,28 @@
 //! - gamepad: hold the left stick back and press South (the bottom button);
 //! - keyboard: arrow keys turn the aim and set the power, Space putts.
 //!
-//! Dragging anywhere else, Q/E and the right stick turn the camera.
+//! Dragging anywhere else, Q/E and the right stick turn the camera, also while the ball rolls.
+//! While a shot is being aimed there's a Cancel button: let go of the drag on it, or tap it.
+use avian3d::prelude::{Sensor, SpatialQuery, SpatialQueryFilter};
 use bevy::{ecs::system::SystemParam, prelude::*, window::PrimaryWindow};
 
 use super::{
+    PuttPhase,
     physics::PuttBall,
     shot::{Shot, pulled},
 };
 use crate::{
-    ball::BallSpawned,
+    ball::{BALL_RADIUS, BallSpawned},
     camera::PlayerCamera,
     party::{Device, Party, usable},
     tilt::clamp_tilt,
 };
 
-/// A drag that starts within this many (logical) pixels of the ball aims; others turn the camera.
-const GRAB_RADIUS: f32 = 80.0;
+/// A drag that starts this close to the ball aims; others turn the camera. As a fraction of the
+/// window's height, so a phone's small screen has room left for turning the camera...
+const GRAB_FRACTION: f32 = 0.12;
+/// ...but within these limits, in logical pixels: at least a fingertip.
+const GRAB_RADIUS: (f32, f32) = (44.0, 80.0);
 /// A drag this long is full power, as a fraction of the window's height.
 const FULL_DRAG: f32 = 0.35;
 /// How far (radians) the camera turns for a drag as long as the window is high.
@@ -32,6 +38,18 @@ const CAMERA_TURN: f32 = 2.0;
 const KEY_TURN: f32 = 1.2;
 const KEY_POWER: f32 = 0.5;
 const STICK_DEADZONE: f32 = 0.15;
+/// How many straight pieces the arrow is made of, to bend over the ground.
+const SEGMENTS: usize = 8;
+/// The most the ground may rise or drop between two of them for the arrow to follow. More is a
+/// wall, a cup or the edge of the course, which it goes straight over (or into).
+const MAX_STEP: f32 = 0.25;
+/// How far the arrow floats above the ground, in metres.
+const HOVER: f32 = 0.05;
+
+/// How close to the ball a drag has to start to aim, in logical pixels, in a window this high.
+fn grab_radius(height: f32) -> f32 {
+    (height * GRAB_FRACTION).clamp(GRAB_RADIUS.0, GRAB_RADIUS.1)
+}
 
 /// The shot being aimed, if any: what the arrow shows.
 #[derive(Resource, Debug, Default, Clone, Copy, PartialEq)]
@@ -52,6 +70,22 @@ pub struct Aiming {
     /// The aim set with the arrow keys. It stays put between key presses.
     keys: Option<Shot>,
 }
+
+impl Aiming {
+    /// Whether a putt is being aimed that Cancel could call off.
+    pub fn can_cancel(&self) -> bool {
+        self.is_pulling() || self.keys.is_some()
+    }
+
+    /// Whether a mouse or finger is pulling back a shot.
+    pub fn is_pulling(&self) -> bool {
+        self.drag.is_some_and(|drag| drag.kind == DragKind::Shot)
+    }
+}
+
+/// Where the Cancel button is while it shows, in logical pixels.
+#[derive(Resource, Debug, Default, Clone, Copy, PartialEq)]
+pub struct CancelZone(pub Option<Rect>);
 
 #[derive(Debug, Clone, Copy)]
 pub struct Drag {
@@ -83,6 +117,7 @@ pub fn build(app: &mut App) {
     app.init_resource::<Aim>()
         .init_resource::<Aiming>()
         .init_resource::<BallOnScreen>()
+        .init_resource::<CancelZone>()
         .add_observer(start_fresh);
 }
 
@@ -96,6 +131,8 @@ pub struct Devices<'w, 's> {
     touches: Option<Res<'w, Touches>>,
     keys: Option<Res<'w, ButtonInput<KeyCode>>>,
     gamepads: Query<'w, 's, (Entity, &'static Gamepad)>,
+    cancel: Res<'w, CancelZone>,
+    phase: Option<Res<'w, State<PuttPhase>>>,
 }
 
 impl Devices<'_, '_> {
@@ -105,6 +142,38 @@ impl Devices<'_, '_> {
         self.party.as_ref().map_or(Device::Any, |party| {
             usable(party.members[party.current].device, &connected)
         })
+    }
+
+    /// Whether there's a ball to putt, rather than one to watch.
+    fn can_putt(&self) -> bool {
+        self.phase
+            .as_ref()
+            .is_none_or(|phase| *phase.get() == PuttPhase::Aiming)
+    }
+
+    /// Whether `at` is on the Cancel button.
+    fn on_cancel(&self, at: Vec2) -> bool {
+        self.cancel.0.is_some_and(|zone| zone.contains(at))
+    }
+
+    /// Whether the mouse, or a finger that isn't dragging, just pressed Cancel.
+    fn pressed_cancel(&self, dragging: Option<u64>) -> bool {
+        let tapped = self.touches.as_ref().is_some_and(|touches| {
+            touches
+                .iter_just_pressed()
+                .any(|touch| Some(touch.id()) != dragging && self.on_cancel(touch.position()))
+        });
+        let clicked = self
+            .mouse
+            .as_ref()
+            .is_some_and(|mouse| mouse.just_pressed(MouseButton::Left))
+            && self
+                .windows
+                .iter()
+                .next()
+                .and_then(Window::cursor_position)
+                .is_some_and(|at| self.on_cancel(at));
+        tapped || clicked
     }
 
     pub fn any_gamepad(&self) -> bool {
@@ -202,13 +271,18 @@ pub fn read_aim(
     let Some(mut camera) = cameras.iter_mut().next() else {
         return;
     };
+    if devices.pressed_cancel(aiming.drag.and_then(|drag| drag.finger)) {
+        *aiming = Aiming::default();
+        aim.set_if_neq(Aim(None));
+        return;
+    }
     let height = devices.windows.iter().next().map_or(720.0, Window::height);
     let mut shoot = None;
 
     // Mouse or finger.
     let mut dragged = None;
     let pull = |drag: Drag, at: Vec2, yaw: f32| {
-        (drag.kind == DragKind::Shot)
+        (drag.kind == DragKind::Shot && !devices.on_cancel(at))
             .then(|| pulled((at - drag.from) / (height * FULL_DRAG), yaw))
             .flatten()
     };
@@ -217,7 +291,10 @@ pub fn read_aim(
         aiming.drag,
     ) {
         (Pointer::Pressed(finger, at), _) => {
-            let on_ball = ball.0.is_some_and(|ball| ball.distance(at) <= GRAB_RADIUS);
+            let on_ball = devices.can_putt()
+                && ball
+                    .0
+                    .is_some_and(|ball| ball.distance(at) <= grab_radius(height));
             aiming.drag = Some(Drag {
                 finger,
                 from: at,
@@ -242,6 +319,11 @@ pub fn read_aim(
         }
         (Pointer::Idle | Pointer::Lost, Some(_)) => aiming.drag = None,
         _ => {}
+    }
+
+    if !devices.can_putt() {
+        aim.set_if_neq(Aim(None));
+        return;
     }
 
     // Gamepad: the stick pulls back, just like a drag. (A stick's y is up, a pull's is back.)
@@ -318,13 +400,13 @@ pub fn locate_ball(
         });
 }
 
-/// The arrow's root: placed at the ball, pointing along its -Z.
+/// The arrow's root. It stays at the origin; its pieces are placed in the world.
 #[derive(Component)]
 pub struct Arrow;
 
-/// The arrow's shaft, stretched with the power.
+/// One straight piece of the arrow's shaft, counted from the ball.
 #[derive(Component)]
-pub struct Shaft;
+pub struct Shaft(usize);
 
 /// The arrow's tip, at the end of the shaft.
 #[derive(Component)]
@@ -344,52 +426,70 @@ pub fn spawn_arrow(
         unlit: true,
         ..default()
     });
-    commands.spawn((
-        Name::new("Aim arrow"),
-        Arrow,
-        DespawnOnExit(crate::state::MiniGame::Putt),
-        Transform::default(),
-        Visibility::Hidden,
-        children![
-            (
-                Shaft,
-                Mesh3d(meshes.add(Cuboid::new(0.09, 0.02, 1.0))),
-                MeshMaterial3d(material.clone()),
-                Transform::default(),
-            ),
-            (
+    let piece = meshes.add(Cuboid::new(0.09, 0.02, 1.0));
+    let tip = Triangle2d::new(
+        Vec2::new(-0.16, 0.0),
+        Vec2::new(0.16, 0.0),
+        Vec2::new(0.0, 0.3),
+    );
+    commands
+        .spawn((
+            Name::new("Aim arrow"),
+            Arrow,
+            DespawnOnExit(crate::state::MiniGame::Putt),
+            Transform::default(),
+            Visibility::Hidden,
+        ))
+        .with_children(|arrow| {
+            for i in 0..SEGMENTS {
+                arrow.spawn((
+                    Shaft(i),
+                    Mesh3d(piece.clone()),
+                    MeshMaterial3d(material.clone()),
+                    Transform::default(),
+                ));
+            }
+            arrow.spawn((
                 Tip,
-                Mesh3d(meshes.add(Extrusion::new(
-                    Triangle2d::new(
-                        Vec2::new(-0.16, 0.0),
-                        Vec2::new(0.16, 0.0),
-                        Vec2::new(0.0, 0.3),
-                    ),
-                    0.02,
-                ))),
+                Mesh3d(meshes.add(Extrusion::new(tip, 0.02))),
                 MeshMaterial3d(material),
                 Transform::default(),
-            ),
-        ],
-    ));
+            ));
+        });
+}
+
+/// The arrow's path: [`SEGMENTS`] + 1 points from `start`, `length` long in the direction of
+/// `yaw`, lying on the ground. `ground` finds the ground's height near a point.
+fn drape(start: Vec3, yaw: f32, length: f32, ground: impl Fn(Vec3) -> Option<f32>) -> Vec<Vec3> {
+    let along = Quat::from_rotation_y(yaw) * Vec3::NEG_Z * length;
+    let mut height = start.y;
+    (0..=SEGMENTS)
+        .map(|i| {
+            let at = (start + along * (i as f32 / SEGMENTS as f32)).with_y(height);
+            height = ground(at)
+                .filter(|ground| (ground - height).abs() <= MAX_STEP)
+                .unwrap_or(height);
+            at.with_y(height)
+        })
+        .collect()
 }
 
 /// Shows the aim: the arrow points where the ball will go, longer and redder with power.
-#[allow(clippy::type_complexity)]
+///
+/// `If` skips the system when its parameter isn't available: headless tests have no physics.
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub fn draw_arrow(
     aim: Res<Aim>,
     party: Option<Res<Party>>,
-    balls: Query<(&PuttBall, &Transform), Without<Arrow>>,
-    mut arrows: Query<(&mut Transform, &mut Visibility), With<Arrow>>,
-    mut shafts: Query<
-        (&mut Transform, &MeshMaterial3d<StandardMaterial>),
-        (With<Shaft>, Without<Arrow>, Without<PuttBall>),
-    >,
-    mut tips: Query<&mut Transform, (With<Tip>, Without<Arrow>, Without<Shaft>, Without<PuttBall>)>,
+    balls: Query<(&PuttBall, &Transform), (Without<Shaft>, Without<Tip>)>,
+    mut arrows: Query<&mut Visibility, With<Arrow>>,
+    mut shafts: Query<(&Shaft, &mut Transform, &MeshMaterial3d<StandardMaterial>), Without<Tip>>,
+    mut tips: Query<&mut Transform, With<Tip>>,
     materials: Option<ResMut<Assets<StandardMaterial>>>,
+    not_ground: Query<(), Or<(With<PuttBall>, With<Sensor>)>>,
+    space: If<SpatialQuery>,
 ) {
-    let (Ok((mut arrow, mut visibility)), Some(mut materials)) = (arrows.single_mut(), materials)
-    else {
+    let (Ok(mut visibility), Some(mut materials)) = (arrows.single_mut(), materials) else {
         return;
     };
     let current = party.map(|party| party.current);
@@ -399,22 +499,42 @@ pub fn draw_arrow(
         return;
     };
     visibility.set_if_neq(Visibility::Inherited);
-    arrow.translation = ball.translation - Vec3::Y * 0.1;
-    arrow.rotation = Quat::from_rotation_y(shot.yaw);
+
+    // Cast a ray down from just above each point. Inside a wall it hits at once, which reads as
+    // a step too high to follow.
+    let ground = |at: Vec3| {
+        let from = at + Vec3::Y * (MAX_STEP + 0.1);
+        space
+            .cast_ray_predicate(
+                from,
+                Dir3::NEG_Y,
+                2.0 * MAX_STEP + 0.2,
+                true,
+                &SpatialQueryFilter::default(),
+                &|entity| !not_ground.contains(entity),
+            )
+            .map(|hit| from.y - hit.distance)
+    };
     // The shaft starts just outside the ball.
-    let (start, length) = (0.35, 0.3 + 2.2 * shot.power);
-    for (mut shaft, material) in &mut shafts {
-        shaft.translation.z = -(start + length / 2.0);
-        shaft.scale.z = length;
+    let forward = Quat::from_rotation_y(shot.yaw) * Vec3::NEG_Z;
+    let start = ball.translation - Vec3::Y * BALL_RADIUS + forward * 0.35;
+    let path = drape(start, shot.yaw, 0.3 + 2.2 * shot.power, ground);
+    let lift = Vec3::Y * HOVER;
+    for (&Shaft(i), mut piece, material) in &mut shafts {
+        let (a, b) = (path[i] + lift, path[i + 1] + lift);
+        *piece = Transform::from_translation(a.midpoint(b))
+            .looking_at(b, Vec3::Y)
+            .with_scale(Vec3::new(1.0, 1.0, a.distance(b)));
         if let Some(mut material) = materials.get_mut(&material.0) {
             material.base_color =
                 Color::srgb(1.0, 0.95, 0.3).mix(&Color::srgb(1.0, 0.25, 0.15), shot.power);
         }
     }
+    let (before, end) = (path[SEGMENTS - 1] + lift, path[SEGMENTS] + lift);
     for mut tip in &mut tips {
+        *tip = Transform::from_translation(end).looking_at(end + (end - before), Vec3::Y);
         // The triangle points up (+Y); lay it down so it points along -Z.
-        *tip = Transform::from_xyz(0.0, 0.0, -(start + length))
-            .with_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2));
+        tip.rotate_local_x(-std::f32::consts::FRAC_PI_2);
     }
 }
 
@@ -560,14 +680,118 @@ mod tests {
         assert!(shots(&three).is_empty());
     }
 
+    #[test]
+    fn dragging_turns_the_camera_while_the_ball_rolls() {
+        let mut app = app(Device::KeyboardPointer);
+        app.insert_resource(State::new(PuttPhase::Rolling));
+        // Even from the ball: there's nothing to aim.
+        drag(&mut app, BALL, BALL + Vec2::new(72.0, 0.0));
+        assert_eq!(app.world().resource::<Aim>().0, None);
+        let_go(&mut app);
+        assert!((yaw(&mut app) - 0.1 * DRAG_TURN).abs() < 1e-4);
+        key(&mut app, KeyCode::Space);
+        key(&mut app, KeyCode::Space);
+        assert!(shots(&app).is_empty());
+        assert_eq!(app.world().resource::<Aim>().0, None);
+    }
+
+    const CANCEL: Vec2 = Vec2::new(60.0, 360.0);
+
+    /// Shows the Cancel button, as the HUD does during a swing.
+    fn show_cancel(app: &mut App) {
+        let zone = Rect::from_center_size(CANCEL, Vec2::new(100.0, 60.0));
+        app.insert_resource(CancelZone(Some(zone)));
+    }
+
+    #[test]
+    fn letting_go_on_cancel_calls_the_shot_off() {
+        let mut app = app(Device::KeyboardPointer);
+        drag(&mut app, BALL, BALL + Vec2::new(0.0, 126.0));
+        assert!(app.world().resource::<Aiming>().can_cancel());
+        show_cancel(&mut app);
+        cursor(&mut app, Some(CANCEL));
+        mouse(&mut app, |_| {});
+        assert_eq!(
+            app.world().resource::<Aim>().0,
+            None,
+            "no arrow over Cancel"
+        );
+        assert!(
+            app.world().resource::<Aiming>().can_cancel(),
+            "still dragging"
+        );
+        let_go(&mut app);
+        assert!(shots(&app).is_empty());
+        assert!(!app.world().resource::<Aiming>().can_cancel());
+    }
+
+    #[test]
+    fn a_second_finger_on_cancel_calls_the_shot_off() {
+        let mut app = app(Device::KeyboardPointer);
+        let back = BALL + Vec2::new(0.0, 126.0);
+        touch(&mut app, TouchPhase::Started, BALL);
+        touch(&mut app, TouchPhase::Moved, back);
+        show_cancel(&mut app);
+        finger(&mut app, 8, TouchPhase::Started, CANCEL);
+        finger(&mut app, 8, TouchPhase::Ended, CANCEL);
+        touch(&mut app, TouchPhase::Ended, back);
+        app.update();
+        assert!(shots(&app).is_empty());
+    }
+
+    #[test]
+    fn cancel_clears_a_keyboard_aim() {
+        let mut app = app(Device::KeyboardPointer);
+        key(&mut app, KeyCode::Space);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+        assert!(app.world().resource::<Aiming>().can_cancel());
+        show_cancel(&mut app);
+        drag(&mut app, CANCEL, CANCEL);
+        let_go(&mut app);
+        assert_eq!(app.world().resource::<Aim>().0, None);
+        assert_eq!(yaw(&mut app), 0.0);
+    }
+
+    #[test]
+    fn small_screens_leave_room_to_turn_the_camera() {
+        assert_eq!(grab_radius(720.0), 80.0);
+        assert!((44.0..50.0).contains(&grab_radius(390.0)));
+        assert_eq!(grab_radius(200.0), 44.0, "never smaller than a fingertip");
+    }
+
+    #[test]
+    fn the_arrow_lies_on_the_ground() {
+        // Flat, then a hill rising 1 in 3 from z = -1, up to 0.5 m high.
+        let hill = |at: Vec3| Some(((-at.z - 1.0) / 3.0).clamp(0.0, 0.5));
+        let path = drape(Vec3::ZERO, 0.0, 2.4, hill);
+        assert_eq!(path.len(), SEGMENTS + 1);
+        for at in &path {
+            assert!((at.y - hill(*at).unwrap()).abs() < 1e-4, "{at}");
+        }
+        assert!((path[SEGMENTS].z + 2.4).abs() < 1e-4);
+        // A wall doesn't lift it, and neither a cup nor the edge drops it.
+        for height in [Some(0.5), Some(-0.7), None] {
+            let path = drape(Vec3::ZERO, 0.0, 2.4, |at| {
+                if at.z < -1.0 { height } else { Some(0.0) }
+            });
+            assert!(path.iter().all(|at| at.y == 0.0), "{height:?} {path:?}");
+        }
+    }
+
     fn touch(app: &mut App, phase: TouchPhase, position: Vec2) {
+        finger(app, 7, phase, position);
+    }
+
+    fn finger(app: &mut App, id: u64, phase: TouchPhase, position: Vec2) {
         app.world_mut()
             .write_message(bevy::input::touch::TouchInput {
                 phase,
                 position,
                 window: Entity::PLACEHOLDER,
                 force: None,
-                id: 7,
+                id,
             });
         app.update();
     }

@@ -65,7 +65,8 @@ Putting (**Putt**):
 | Putt            | Let go                                 | Space                | South (A)                    |
 | Turn the camera | Drag anywhere else                     | Q / E                | Right stick                  |
 
-To call a drag off, bring it back to the ball before letting go. Esc (Start / Select) quits.
+To call a shot off, let go on the **Cancel** button (or tap it), or bring the drag back to the
+ball. The camera also turns while the ball rolls. Esc (Start / Select) quits.
 
 In menus:
 

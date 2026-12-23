@@ -1,10 +1,10 @@
 //! Everything putt shows on screen: whose stroke it is, short announcements, "pass to Bo", and
 //! the scorecard.
-use bevy::prelude::*;
+use bevy::{prelude::*, window::PrimaryWindow};
 
 use super::{
     Levels, NextHole, PlayAgain, PuttCourse, PuttPhase, PuttRound, TakeTurn,
-    aim::Devices,
+    aim::{Aiming, CancelZone, Devices},
     round::{HoleScore, Round},
 };
 use crate::{
@@ -30,6 +30,10 @@ enum HudField {
     Hint,
 }
 
+/// Calls off the shot being aimed.
+#[derive(Component)]
+struct CancelButton;
+
 /// The announcement text, and how much longer it shows.
 #[derive(Component, Debug, Default)]
 struct Banner {
@@ -43,7 +47,7 @@ pub fn build(app: &mut App) {
         .add_systems(OnEnter(PuttPhase::Scorecard), spawn_scorecard)
         .add_systems(
             Update,
-            (update_hud, fade_banner).run_if(in_state(MiniGame::Putt)),
+            (update_hud, show_cancel, fade_banner).run_if(in_state(MiniGame::Putt)),
         );
 }
 
@@ -83,6 +87,24 @@ fn spawn_hud(mut commands: Commands) {
         strip(percent(22)),
         children![(Banner::default(), coloured_label("", 48.0, GOLD))],
     ));
+    // Only looks like a button: `aim` reads presses on it itself, since the finger that ends a
+    // drag here pressed somewhere else. At the left, clear of where a full pull can reach.
+    commands.spawn((
+        Name::new("Putt cancel"),
+        CancelButton,
+        DespawnOnExit(MiniGame::Putt),
+        Visibility::Hidden,
+        Node {
+            position_type: PositionType::Absolute,
+            left: px(24),
+            top: percent(42),
+            padding: UiRect::axes(px(28), px(24)),
+            border_radius: BorderRadius::all(px(8)),
+            ..default()
+        },
+        BackgroundColor(Color::srgb(0.65, 0.2, 0.18)),
+        children![label("Cancel", 30.0)],
+    ));
     commands.spawn((
         Name::new("Putt hint"),
         DespawnOnExit(MiniGame::Putt),
@@ -109,6 +131,33 @@ fn fade_banner(time: Res<Time>, mut banners: Query<(&mut Banner, &mut Text)>) {
     }
 }
 
+/// Shows Cancel during a swing, and tells `aim` where it is.
+fn show_cancel(
+    aiming: Res<Aiming>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    mut buttons: Query<(&mut Visibility, &ComputedNode, &UiGlobalTransform), With<CancelButton>>,
+    mut zone: ResMut<CancelZone>,
+) {
+    let show = aiming.can_cancel();
+    let mut place = None;
+    for (mut visibility, node, transform) in &mut buttons {
+        visibility.set_if_neq(if show {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        });
+        if let Some(window) = windows.iter().next().filter(|_| show) {
+            // UI layout is in physical pixels; the cursor and touches are in logical ones.
+            let scale = window.scale_factor();
+            place = Some(Rect::from_center_size(
+                transform.translation / scale,
+                node.size() / scale,
+            ));
+        }
+    }
+    zone.set_if_neq(CancelZone(place));
+}
+
 fn hint(device: Device, any_gamepad: bool) -> &'static str {
     match device {
         Device::Gamepad(_) => "Pull the left stick back, then press A",
@@ -127,6 +176,7 @@ fn update_hud(
     levels: Levels,
     phase: Res<State<PuttPhase>>,
     devices: Devices,
+    aiming: Res<Aiming>,
     mut fields: Query<(&HudField, &mut Text)>,
 ) {
     let (Some(round), Some(party)) = (round, party) else {
@@ -144,6 +194,7 @@ fn update_hud(
                 let stroke = taken + (*phase.get() == PuttPhase::Aiming) as u32;
                 format!("{}   Stroke {stroke}", party.members[party.current].profile)
             }
+            HudField::Hint if aiming.is_pulling() => "Let go to putt, or on Cancel to stop".into(),
             HudField::Hint if *phase.get() == PuttPhase::Aiming => {
                 hint(devices.current(), devices.any_gamepad()).into()
             }

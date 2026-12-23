@@ -38,8 +38,6 @@ Format: `- [ ] **area**: problem — where — (found in)`.
   gesture for fullscreen — (M5 review)
 - [ ] **phone**: tilt feel per level: `sensor_full_tilt` could become a `set.ron` setting —
   `src/input/`, `assets/levels/*/set.ron` — (owner, M5 phone check)
-- [ ] **putt**: dragging can't turn the camera while the ball rolls (Q/E and the right stick can)
-  — `src/minigames/putt/mod.rs` — (putt part 1 review)
 - [ ] **input**: in a browser page without keyboard focus, the first tap or click after loading
   does nothing (seen in the menu, with scripted touches); check on a real phone — `src/ui.rs` or
   winit — (putt part 1)
