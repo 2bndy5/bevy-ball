@@ -105,10 +105,10 @@ struct Tee {
 
 /// Where the cup is: the middle of the [`Hole`].
 #[derive(Resource, Debug, Clone, Copy)]
-struct Cup(Vec3);
+pub struct Cup(pub Vec3);
 
 /// The camera's yaw to look from one place towards another.
-fn facing(from: Vec3, to: Vec3) -> f32 {
+pub fn facing(from: Vec3, to: Vec3) -> f32 {
     // Yaw θ looks along (-sin θ, -cos θ).
     let way = to - from;
     (-way.x).atan2(-way.z)
