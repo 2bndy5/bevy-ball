@@ -1,22 +1,635 @@
 //! The putt mini-game: aim, putt, and sink the ball in as few strokes as you can, taking turns.
 //!
-//! The rules of a round are plain data in [`round`]; the rest connects them to the game world.
-use bevy::prelude::*;
+//! The rules of a round are plain data in [`round`]; this module connects them to the game
+//! world. A turn goes through the [`PuttPhase`]s: maybe hand the device over, aim, watch the
+//! ball roll, and either aim again, pass the turn on, or see the scorecard.
+//!
+//! - [`shot`]: the math of a putt.
+//! - [`aim`]: reading the player's device, and the arrow.
+//! - [`physics`]: rolling to a stop, the cup, leaving the course.
+//! - [`hud`]: everything on screen.
+use avian3d::prelude::{Collider, SimpleCollider};
+use bevy::{ecs::system::SystemParam, prelude::*};
+use bevy_trenchbroom::physics::SceneCollidersReady;
 
 use crate::{
-    level::{LevelRoot, despawn_level},
-    menu::{BackToMenu, wants_menu},
+    ball::{BALL_RADIUS, Ball, BallSpawned, ball_bundle, ball_start},
+    camera::PlayerCamera,
+    input::Player,
+    level::{
+        BallStart, CurrentLevel, Hole, LevelEntry, LevelRoot, LevelSet, LevelSets, despawn_level,
+        spawn_level,
+    },
+    menu::{BackToMenu, PlayLevel, wants_menu},
+    minigames::MiniGameKind,
+    party::{Party, must_pass},
+    progress::{course_key, level_key},
+    save::Save,
     state::MiniGame,
 };
+use aim::Shoot;
+use hud::Announce;
+use physics::{OffCourse, PuttBall, Resting, Sunk, launch};
+use round::{MAX_STROKES, Next, Round};
 
+pub mod aim;
+pub mod hud;
+pub mod physics;
 pub mod round;
+pub mod shot;
+
+/// How long to look at a ball in the cup before moving on, in seconds.
+const ENJOY_SECS: f32 = 1.2;
+/// How far behind and above the ball the camera sits: further than when tilting, to see the
+/// way ahead.
+const CAMERA_DISTANCE: f32 = 5.5;
+const CAMERA_HEIGHT: f32 = 3.2;
+
+/// Where a round of putt is at.
+#[derive(SubStates, Default, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[source(MiniGame = MiniGame::Putt)]
+pub enum PuttPhase {
+    /// The hole is loading.
+    #[default]
+    Loading,
+    /// Waiting for the next player to take the device they share.
+    Handover,
+    Aiming,
+    Rolling,
+    /// The hole is over.
+    Scorecard,
+}
+
+/// The round being played.
+#[derive(Resource, Debug, Clone)]
+pub struct PuttRound(pub Round);
+
+/// Present while playing the whole course, rather than practising one hole.
+#[derive(Resource, Debug, Clone, Copy)]
+pub struct PuttCourse;
+
+/// Play the whole course with the [`Party`] (which must be set up first).
+#[derive(Event, Debug, Clone, Copy)]
+pub struct StartCourse;
+
+/// From the scorecard: on to the next hole.
+#[derive(Event, Debug, Clone, Copy)]
+pub struct NextHole;
+
+/// From the scorecard: start over, with the same players.
+#[derive(Event, Debug, Clone, Copy)]
+pub struct PlayAgain;
+
+/// "I've got the controller": ends [`PuttPhase::Handover`].
+#[derive(Event, Debug, Clone, Copy)]
+pub struct TakeTurn;
+
+/// The hole's start: where balls go, and which way they face.
+#[derive(Resource, Debug, Clone, Copy)]
+struct Tee {
+    position: Vec3,
+    yaw: f32,
+}
+
+/// Where a ball was last hit from, to put it back if it leaves the course.
+#[derive(Component, Debug, Clone, Copy)]
+struct HitFrom(Vec3);
 
 pub struct PuttPlugin;
 
 impl Plugin for PuttPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, quit.run_if(in_state(MiniGame::Putt)))
-            .add_systems(OnExit(MiniGame::Putt), leave_putt);
+        aim::build(app);
+        physics::build(app);
+        hud::build(app);
+        app.add_sub_state::<PuttPhase>()
+            .add_observer(start_course)
+            .add_observer(hole_ready)
+            .add_observer(take_turn)
+            .add_observer(on_shoot)
+            .add_observer(on_sunk)
+            .add_observer(on_off_course)
+            .add_observer(next_hole)
+            .add_observer(play_again)
+            .add_systems(OnEnter(MiniGame::Putt), (start_round, aim::spawn_arrow))
+            .add_systems(OnExit(MiniGame::Putt), leave_putt)
+            .add_systems(
+                Update,
+                (
+                    frame_camera,
+                    aim::turn_camera
+                        .run_if(in_state(PuttPhase::Aiming).or_else(in_state(PuttPhase::Rolling))),
+                    aim::locate_ball,
+                    aim::read_aim.run_if(in_state(PuttPhase::Aiming).and_then(not(phase_is_new))),
+                    aim::draw_arrow,
+                    watch_ball.run_if(in_state(PuttPhase::Rolling)),
+                    quit,
+                )
+                    .chain()
+                    .run_if(in_state(MiniGame::Putt)),
+            );
+    }
+}
+
+/// Whether the phase changed this very frame. The press that ended the last phase (such as
+/// Space on "Ready") is still "just pressed" then, and mustn't count as a putt too.
+fn phase_is_new(phase: Res<State<PuttPhase>>) -> bool {
+    phase.is_changed()
+}
+
+/// The level being played, looked up in its set.
+#[derive(SystemParam)]
+struct Levels<'w> {
+    current: Option<Res<'w, CurrentLevel>>,
+    sets: Option<Res<'w, LevelSets>>,
+    set_assets: Option<Res<'w, Assets<LevelSet>>>,
+}
+
+impl Levels<'_> {
+    /// Every hole of the course.
+    fn holes(&self) -> &[LevelEntry] {
+        self.sets
+            .as_ref()
+            .and_then(|sets| sets.0.get(&MiniGameKind::Putt))
+            .and_then(|handle| self.set_assets.as_ref()?.get(handle))
+            .map_or(&[], |set| &set.levels)
+    }
+
+    fn entry(&self) -> Option<&LevelEntry> {
+        self.holes().get(self.current.as_ref()?.index)
+    }
+}
+
+/// Everything moving a round along needs, so the systems and observers below stay short.
+#[derive(SystemParam)]
+struct Flow<'w, 's> {
+    commands: Commands<'w, 's>,
+    round: Option<ResMut<'w, PuttRound>>,
+    party: Option<ResMut<'w, Party>>,
+    course: Option<Res<'w, PuttCourse>>,
+    tee: Option<Res<'w, Tee>>,
+    levels: Levels<'w>,
+    save: Option<ResMut<'w, Save>>,
+    players: Query<'w, 's, (Entity, &'static Player)>,
+    balls: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static PuttBall,
+            &'static Transform,
+            &'static HitFrom,
+        ),
+    >,
+    cameras: Query<'w, 's, &'static PlayerCamera>,
+    gamepads: Query<'w, 's, Entity, With<Gamepad>>,
+    next_phase: ResMut<'w, NextState<PuttPhase>>,
+}
+
+impl Flow<'_, '_> {
+    /// Starts the turn of whoever is next. `previous` is who played last on this hole.
+    fn start_turn(&mut self, previous: Option<usize>, tee: Tee) {
+        let (Some(round), Some(party)) = (&self.round, &mut self.party) else {
+            return;
+        };
+        let member = round.0.current();
+        party.current = member;
+        let gamepads: Vec<Entity> = self.gamepads.iter().collect();
+        let pass = must_pass(party, previous, member, &gamepads);
+        if !pass && party.members.len() > 1 {
+            let name = &party.members[member].profile;
+            self.commands.trigger(Announce(format!("{name}'s turn")));
+        }
+        for (entity, ball, ..) in &self.balls {
+            if round.0.finished(ball.member) {
+                self.commands.entity(entity).despawn();
+            }
+        }
+        self.place_ball(member, tee.position, tee.yaw);
+        self.next_phase.set(if pass {
+            PuttPhase::Handover
+        } else {
+            PuttPhase::Aiming
+        });
+    }
+
+    /// Puts a fresh, still ball for `member` at `position`, instead of any they had. The camera
+    /// turns to `yaw`.
+    fn place_ball(&mut self, member: usize, position: Vec3, yaw: f32) {
+        for (entity, ball, ..) in &self.balls {
+            if ball.member == member {
+                self.commands.entity(entity).despawn();
+            }
+        }
+        // There's one screen and one camera, so every ball belongs to player 0 as far as the
+        // camera is concerned; `PuttBall` says whose it is in the round.
+        let Some((player, _)) = self.players.iter().find(|(_, player)| player.index == 0) else {
+            return;
+        };
+        let ball = self
+            .commands
+            .spawn((
+                Name::new("Putt ball"),
+                Ball { player },
+                PuttBall { member },
+                HitFrom(position),
+                ball_bundle(BALL_RADIUS),
+                Transform::from_translation(position),
+            ))
+            .id();
+        self.commands.trigger(BallSpawned { ball, player, yaw });
+    }
+
+    /// Puts `member`'s ball back where it was hit from, looking the same way.
+    fn return_ball(&mut self, member: usize) {
+        let from = self
+            .balls
+            .iter()
+            .find(|(_, ball, ..)| ball.member == member)
+            .map(|(.., from)| from.0);
+        let yaw = self.cameras.iter().next().map_or(0.0, |camera| camera.yaw);
+        if let Some(from) = from {
+            self.place_ball(member, from, yaw);
+        }
+    }
+
+    /// `member`'s ball is done moving: they putt again, or the next player does, or the hole
+    /// is over.
+    fn settle(&mut self, member: usize) {
+        let Some(round) = &mut self.round else { return };
+        let next = round.0.settle(member);
+        if next != Next::SamePlayer {
+            self.record_hole(member);
+        }
+        match next {
+            Next::SamePlayer => self.next_phase.set(PuttPhase::Aiming),
+            Next::Player(_) => {
+                if let Some(tee) = self.tee.as_deref().copied() {
+                    self.start_turn(Some(member), tee);
+                }
+            }
+            Next::HoleOver => {
+                self.record_course();
+                self.next_phase.set(PuttPhase::Scorecard);
+            }
+        }
+    }
+
+    /// Saves how `member` did on this hole.
+    fn record_hole(&mut self, member: usize) {
+        let (Some(round), Some(party), Some(save), Some(entry)) = (
+            &self.round,
+            &self.party,
+            &mut self.save,
+            self.levels.entry(),
+        ) else {
+            return;
+        };
+        let profile = &party.members[member].profile;
+        let hole = round.0.hole();
+        if let Some(score) = round.0.score(member, hole)
+            && save.0.profiles.contains(profile)
+        {
+            save.0.record_hole(
+                &level_key(MiniGameKind::Putt, &entry.file),
+                profile,
+                round.0.par(hole),
+                score.strokes,
+                score.sunk,
+            );
+        }
+    }
+
+    /// After the course's last hole, saves everyone's total.
+    fn record_course(&mut self) {
+        let (Some(round), Some(party), Some(save), Some(_)) =
+            (&self.round, &self.party, &mut self.save, &self.course)
+        else {
+            return;
+        };
+        if !round.0.on_last_hole() {
+            return;
+        }
+        let files: Vec<&str> = self
+            .levels
+            .holes()
+            .iter()
+            .map(|entry| entry.file.as_str())
+            .collect();
+        let key = course_key(&files);
+        for (member, who) in party.members.iter().enumerate() {
+            if save.0.profiles.contains(&who.profile) {
+                save.0
+                    .record_course(&key, &who.profile, round.0.total(member));
+            }
+        }
+    }
+}
+
+fn start_course(_: On<StartCourse>, mut commands: Commands) {
+    commands.insert_resource(PuttCourse);
+    commands.trigger(PlayLevel(CurrentLevel {
+        mini_game: MiniGameKind::Putt,
+        index: 0,
+    }));
+}
+
+/// The pars of the holes this round plays: all of them, or just the one being practised.
+fn pars(levels: &Levels, whole_course: bool) -> Vec<u32> {
+    let par = |entry: &LevelEntry| entry.par();
+    if whole_course {
+        levels.holes().iter().filter_map(par).collect()
+    } else {
+        levels.entry().and_then(par).into_iter().collect()
+    }
+}
+
+/// On entering putt: a new round for the party, or for the active profile alone when
+/// practising.
+fn start_round(
+    levels: Levels,
+    course: Option<Res<PuttCourse>>,
+    party: Option<Res<Party>>,
+    save: Res<Save>,
+    mut commands: Commands,
+) {
+    let pars = pars(&levels, course.is_some());
+    if pars.is_empty() {
+        error!("There's no putt hole to play");
+        commands.trigger(BackToMenu);
+        return;
+    }
+    let players = match party.filter(|_| course.is_some()) {
+        Some(party) => party.members.len(),
+        None => {
+            let me = save.0.active_profile.clone();
+            commands.insert_resource(Party::solo(me.unwrap_or_else(|| "Player".into())));
+            1
+        }
+    };
+    commands.insert_resource(PuttRound(Round::new(players, pars)));
+}
+
+/// The hole's colliders are ready: note where its start is, put the flag up, and tee off.
+#[allow(clippy::too_many_arguments)]
+fn hole_ready(
+    ready: On<SceneCollidersReady>,
+    level_roots: Query<(), With<LevelRoot>>,
+    children: Query<&Children>,
+    starts: Query<&GlobalTransform, With<BallStart>>,
+    holes: Query<(&Collider, &GlobalTransform), With<Hole>>,
+    meshes: Option<ResMut<Assets<Mesh>>>,
+    materials: Option<ResMut<Assets<StandardMaterial>>>,
+    mut flow: Flow,
+) {
+    let root = ready.scene_root_entity;
+    let is_putt = flow
+        .levels
+        .current
+        .as_ref()
+        .is_some_and(|current| current.mini_game == MiniGameKind::Putt);
+    if !is_putt || !level_roots.contains(root) {
+        return;
+    }
+    let Some((position, yaw)) = ball_start(root, &children, &starts) else {
+        error!("The hole has no ball_start");
+        return;
+    };
+    let tee = Tee { position, yaw };
+    flow.commands.insert_resource(tee);
+    flow.start_turn(None, tee);
+
+    let cup = children
+        .iter_descendants(root)
+        .find_map(|entity| holes.get(entity).ok());
+    if let (Some((collider, transform)), Some(mut meshes), Some(mut materials)) =
+        (cup, meshes, materials)
+    {
+        let (_, rotation, translation) = transform.to_scale_rotation_translation();
+        let foot = collider.aabb(translation, rotation, 0.0).center();
+        // A child of the level, so it goes away with it. It has no collider: balls roll
+        // straight through the pole.
+        flow.commands
+            .entity(root)
+            .with_child(flag(foot, &mut meshes, &mut materials));
+    }
+}
+
+/// A flag standing in the cup, to see it from afar.
+fn flag(
+    foot: Vec3,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+) -> impl Bundle {
+    let height = 1.9;
+    let pennant = Triangle2d::new(
+        Vec2::new(0.0, 0.0),
+        Vec2::new(0.55, 0.17),
+        Vec2::new(0.0, 0.34),
+    );
+    (
+        Name::new("Flag"),
+        Transform::from_translation(foot),
+        Visibility::default(),
+        children![
+            (
+                Mesh3d(meshes.add(Cylinder::new(0.02, height))),
+                MeshMaterial3d(materials.add(Color::srgb(0.95, 0.95, 0.9))),
+                Transform::from_xyz(0.0, height / 2.0, 0.0),
+            ),
+            (
+                Mesh3d(meshes.add(Extrusion::new(pennant, 0.02))),
+                MeshMaterial3d(materials.add(Color::srgb(1.0, 0.45, 0.1))),
+                Transform::from_xyz(0.0, height - 0.36, 0.0),
+            ),
+        ],
+    )
+}
+
+fn take_turn(
+    _: On<TakeTurn>,
+    phase: Option<Res<State<PuttPhase>>>,
+    mut next: ResMut<NextState<PuttPhase>>,
+) {
+    if phase.is_some_and(|phase| *phase.get() == PuttPhase::Handover) {
+        next.set(PuttPhase::Aiming);
+    }
+}
+
+fn on_shoot(shoot: On<Shoot>, phase: Option<Res<State<PuttPhase>>>, mut flow: Flow) {
+    if phase.is_none_or(|phase| *phase.get() != PuttPhase::Aiming) {
+        return;
+    }
+    let (Some(round), Some(party)) = (&mut flow.round, &flow.party) else {
+        return;
+    };
+    let member = party.current;
+    let Some((entity, _, at, _)) = flow
+        .balls
+        .iter()
+        .find(|(_, ball, ..)| ball.member == member)
+    else {
+        return;
+    };
+    round.0.shoot(member);
+    flow.commands.entity(entity).insert((
+        HitFrom(at.translation),
+        Resting::default(),
+        launch(shoot.0),
+    ));
+    flow.next_phase.set(PuttPhase::Rolling);
+}
+
+/// The ball dropped in. [`watch_ball`] moves on after a moment.
+fn on_sunk(sunk: On<Sunk>, mut flow: Flow) {
+    let Some(round) = &mut flow.round else { return };
+    if round.0.finished(sunk.member) {
+        return;
+    }
+    round.0.sink(sunk.member);
+    let (strokes, par) = (round.0.strokes(sunk.member), round.0.par(round.0.hole()));
+    let cheer = match strokes {
+        1 => "Hole in one!",
+        strokes if strokes < par => "Under par!",
+        strokes if strokes == par => "Par!",
+        _ => "In the hole!",
+    };
+    flow.commands.trigger(Announce(cheer.into()));
+}
+
+fn on_off_course(off: On<OffCourse>, mut flow: Flow) {
+    let member = off.member;
+    let Some(round) = &mut flow.round else { return };
+    if round.0.finished(member) {
+        return;
+    }
+    round.0.fell(member);
+    let out_of_strokes = round.0.strokes(member) >= MAX_STROKES;
+    flow.commands.trigger(Announce(if out_of_strokes {
+        out_of_strokes_text()
+    } else {
+        "Off the course: +1 stroke".into()
+    }));
+    flow.return_ball(member);
+    flow.settle(member);
+}
+
+fn out_of_strokes_text() -> String {
+    format!("That's {MAX_STROKES} strokes: hole over")
+}
+
+/// While the current ball rolls: move on once it's in the cup, at rest, or stuck.
+fn watch_ball(
+    time: Res<Time>,
+    resting: Query<(&PuttBall, &Resting)>,
+    mut enjoyed: Local<f32>,
+    mut flow: Flow,
+) {
+    let (Some(round), Some(party)) = (&flow.round, &flow.party) else {
+        return;
+    };
+    let member = party.current;
+    if round.0.finished(member) {
+        *enjoyed += time.delta_secs();
+        if *enjoyed >= ENJOY_SECS {
+            *enjoyed = 0.0;
+            flow.settle(member);
+        }
+        return;
+    }
+    *enjoyed = 0.0;
+    let Some((_, resting)) = resting.iter().find(|(ball, _)| ball.member == member) else {
+        return;
+    };
+    let stuck = resting.jammed();
+    if !stuck && !resting.at_rest() {
+        return;
+    }
+    if round.0.strokes(member) >= MAX_STROKES {
+        flow.commands.trigger(Announce(out_of_strokes_text()));
+    } else if stuck {
+        flow.commands
+            .trigger(Announce("Stuck! No extra stroke".into()));
+    }
+    if stuck {
+        flow.return_ball(member);
+    }
+    flow.settle(member);
+}
+
+/// Everything needed to swap the hole being played.
+#[derive(SystemParam)]
+struct Swap<'w, 's> {
+    commands: Commands<'w, 's>,
+    asset_server: Res<'w, AssetServer>,
+    sets: Res<'w, LevelSets>,
+    set_assets: Res<'w, Assets<LevelSet>>,
+    current: ResMut<'w, CurrentLevel>,
+    roots: Query<'w, 's, Entity, With<LevelRoot>>,
+    balls: Query<'w, 's, Entity, With<PuttBall>>,
+    next_phase: ResMut<'w, NextState<PuttPhase>>,
+}
+
+impl Swap<'_, '_> {
+    /// Loads hole `index` afresh; the first turn starts when it's ready.
+    fn to(&mut self, index: usize) {
+        self.current.index = index;
+        despawn_level(&mut self.commands, &self.roots);
+        for ball in &self.balls {
+            self.commands.entity(ball).despawn();
+        }
+        spawn_level(
+            &mut self.commands,
+            &self.asset_server,
+            &self.sets,
+            &self.set_assets,
+            *self.current,
+        );
+        self.next_phase.set(PuttPhase::Loading);
+    }
+}
+
+fn at_scorecard(phase: &Option<Res<State<PuttPhase>>>) -> bool {
+    phase
+        .as_ref()
+        .is_some_and(|phase| *phase.get() == PuttPhase::Scorecard)
+}
+
+fn next_hole(
+    _: On<NextHole>,
+    phase: Option<Res<State<PuttPhase>>>,
+    round: Option<ResMut<PuttRound>>,
+    mut swap: Swap,
+) {
+    if at_scorecard(&phase) && round.is_some_and(|mut round| round.0.next_hole()) {
+        let next = swap.current.index + 1;
+        swap.to(next);
+    }
+}
+
+fn play_again(
+    _: On<PlayAgain>,
+    phase: Option<Res<State<PuttPhase>>>,
+    round: Option<ResMut<PuttRound>>,
+    course: Option<Res<PuttCourse>>,
+    mut swap: Swap,
+) {
+    let Some(mut round) = round.filter(|_| at_scorecard(&phase)) else {
+        return;
+    };
+    round.0 = round.0.restarted();
+    let first = if course.is_some() {
+        0
+    } else {
+        swap.current.index
+    };
+    swap.to(first);
+}
+
+fn frame_camera(mut cameras: Query<&mut PlayerCamera, Added<PlayerCamera>>) {
+    for mut camera in &mut cameras {
+        camera.distance = CAMERA_DISTANCE;
+        camera.height = CAMERA_HEIGHT;
     }
 }
 
@@ -31,6 +644,22 @@ fn quit(
     }
 }
 
-fn leave_putt(mut commands: Commands, roots: Query<Entity, With<LevelRoot>>) {
+/// Leaving putt: remove the hole, balls, camera, and everything about the round.
+fn leave_putt(
+    mut commands: Commands,
+    roots: Query<Entity, With<LevelRoot>>,
+    balls: Query<Entity, With<Ball>>,
+    cameras: Query<Entity, With<PlayerCamera>>,
+) {
     despawn_level(&mut commands, &roots);
+    for entity in balls.iter().chain(&cameras) {
+        commands.entity(entity).despawn();
+    }
+    commands.remove_resource::<PuttRound>();
+    commands.remove_resource::<PuttCourse>();
+    commands.remove_resource::<Party>();
+    commands.remove_resource::<Tee>();
 }
+
+#[cfg(test)]
+mod tests;

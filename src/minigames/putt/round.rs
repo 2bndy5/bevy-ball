@@ -151,6 +151,15 @@ impl Round {
         true
     }
 
+    pub fn on_last_hole(&self) -> bool {
+        self.hole + 1 == self.holes()
+    }
+
+    /// The same players and holes, from the start.
+    pub fn restarted(&self) -> Self {
+        Self::new(self.players(), self.pars.clone())
+    }
+
     /// `player`'s strokes over the holes they've finished.
     pub fn total(&self, player: usize) -> u32 {
         self.scores[player]

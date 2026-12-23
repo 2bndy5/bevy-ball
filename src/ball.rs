@@ -263,7 +263,7 @@ fn spawn_balls(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::time::Duration;
 
     use bevy::time::TimeUpdateStrategy;
@@ -277,7 +277,7 @@ mod tests {
     };
 
     /// A headless app with real physics, stepping 1/60 s per update.
-    fn physics_app() -> App {
+    pub(crate) fn physics_app() -> App {
         let mut app = App::new();
         app.add_plugins((
             MinimalPlugins,
