@@ -6,7 +6,7 @@ use std::{fs, path::Path};
 
 use quake_map::{Brush, Entity, QuakeMap};
 
-use super::{LevelEntry, LevelSet};
+use super::{LevelEntry, LevelRules, LevelSet, TiltRules};
 use crate::minigames::MiniGameKind;
 
 fn property<'a>(entity: &'a Entity, key: &str) -> Option<&'a str> {
@@ -99,10 +99,12 @@ fn check_star_goals(
     Ok(())
 }
 
-fn check_level(map: &QuakeMap, entry: &LevelEntry, context: &str) {
-    let count = |name: &str| map.entities.iter().filter(|e| classname(e) == name).count();
-    assert_eq!(count("worldspawn"), 1, "{context}: worldspawn");
-    assert_eq!(count("ball_start"), 1, "{context}: ball_start");
+fn count(map: &QuakeMap, name: &str) -> usize {
+    map.entities.iter().filter(|e| classname(e) == name).count()
+}
+
+/// What an "original" level needs: a goal, and coins and star goals that can be reached.
+fn check_tilt_level(map: &QuakeMap, rules: &TiltRules, context: &str) {
     assert!(
         map.entities
             .iter()
@@ -111,7 +113,7 @@ fn check_level(map: &QuakeMap, entry: &LevelEntry, context: &str) {
     );
 
     // The level's rules come from its set entry; check them against what the map holds.
-    let coins_required = entry.coins_required;
+    let coins_required = rules.coins_required;
     let coins_available: u32 = map
         .entities
         .iter()
@@ -126,17 +128,26 @@ fn check_level(map: &QuakeMap, entry: &LevelEntry, context: &str) {
         coins_required <= coins_available,
         "{context}: needs {coins_required} coins but only {coins_available} exist"
     );
-    let time_limit = entry.time_limit;
+    let time_limit = rules.time_limit;
     assert!(time_limit > 0.0, "{context}: time_limit must be positive");
     if let Err(problem) = check_star_goals(
         coins_required,
         coins_available,
         time_limit,
-        entry.stars.coins,
-        entry.stars.time,
-        entry.stars.time_hard,
+        rules.stars.coins,
+        rules.stars.time,
+        rules.stars.time_hard,
     ) {
         panic!("{context}: {problem}");
+    }
+}
+
+fn check_level(map: &QuakeMap, entry: &LevelEntry, context: &str) {
+    assert_eq!(count(map, "worldspawn"), 1, "{context}: worldspawn");
+    assert_eq!(count(map, "ball_start"), 1, "{context}: ball_start");
+    match &entry.rules {
+        LevelRules::Tilt(rules) => check_tilt_level(map, rules, context),
+        LevelRules::Putt { .. } => {}
     }
 
     for (e, entity) in map.entities.iter().enumerate() {

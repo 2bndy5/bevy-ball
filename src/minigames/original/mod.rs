@@ -137,9 +137,13 @@ impl Plugin for OriginalPlugin {
 
 /// Starts an attempt at `entry`: the clock, the coins it needs, its title and star goals.
 fn start_attempt(commands: &mut Commands, entry: &LevelEntry) {
-    commands.insert_resource(Run(RunState::new(entry.time_limit, entry.coins_required)));
+    let Some(rules) = entry.tilt() else {
+        error!("{} isn't an \"original\" level", entry.file);
+        return;
+    };
+    commands.insert_resource(Run(RunState::new(rules.time_limit, rules.coins_required)));
     commands.insert_resource(LevelTitle(entry.title.clone()));
-    commands.insert_resource(LevelGoals(entry.stars));
+    commands.insert_resource(LevelGoals(rules.stars));
 }
 
 /// When a level is ready, start an attempt with its settings from the level set, and put a
@@ -551,7 +555,7 @@ mod tests {
     use crate::{
         ball::Ball,
         input::CalibrationCountdown,
-        level::{Coin, Goal},
+        level::{Coin, Goal, LevelRules, TiltRules},
         progress::StarGoals,
         save::Save,
         state::{AppState, StatePlugin},
@@ -717,16 +721,19 @@ mod tests {
 
     #[test]
     fn a_run_starts_with_the_sets_settings() {
+        let stars = StarGoals {
+            coins: 3,
+            time: 28.0,
+            time_hard: 36.0,
+        };
         let entry = LevelEntry {
             file: "b.map".into(),
             title: "Bee".into(),
-            time_limit: 45.0,
-            coins_required: 2,
-            stars: StarGoals {
-                coins: 3,
-                time: 28.0,
-                time_hard: 36.0,
-            },
+            rules: LevelRules::Tilt(TiltRules {
+                time_limit: 45.0,
+                coins_required: 2,
+                stars,
+            }),
         };
         let mut world = World::new();
         start_attempt(&mut world.commands(), &entry);
@@ -734,7 +741,7 @@ mod tests {
         let run = &world.resource::<Run>().0;
         assert_eq!((run.time_limit, run.time_left), (45.0, 45.0));
         assert_eq!(run.coins_required, 2);
-        assert_eq!(world.resource::<LevelGoals>().0, entry.stars);
+        assert_eq!(world.resource::<LevelGoals>().0, stars);
         assert_eq!(world.resource::<LevelTitle>().0, "Bee");
     }
 

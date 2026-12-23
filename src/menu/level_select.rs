@@ -6,7 +6,7 @@ use super::{PlayLevel, ShowScreen, screen_root};
 use crate::{
     hud::format_time,
     input::{MotionChoice, MotionReading, motion_wanted},
-    level::{CurrentLevel, LevelEntry, LevelSet, LevelSets},
+    level::{CurrentLevel, LevelRules, LevelSet, LevelSets, TiltRules},
     minigames::MiniGameKind,
     progress::level_key,
     save::Save,
@@ -101,20 +101,20 @@ fn toggle_motion(
 /// A level's three star goals for its tile, each marked if earned, e.g.
 /// `[*] 3 coins  [*] in 17 s  [ ] in 9 s`. Goals are kept as seconds *left*; the tile shows
 /// the time to finish within, to match the times taken shown everywhere else.
-fn goals_text(entry: &LevelEntry, earned: [bool; 3]) -> String {
+fn goals_text(rules: &TiltRules, earned: [bool; 3]) -> String {
     let mark = |i: usize| if earned[i] { "[*]" } else { "[ ]" };
     let within = |left: f32| {
-        let time = format_time(entry.time_limit - left);
+        let time = format_time(rules.time_limit - left);
         time.strip_suffix(".0").map(str::to_string).unwrap_or(time)
     };
     format!(
         "{} {} coins  {} in {} s  {} in {} s",
         mark(0),
-        entry.stars.coins,
+        rules.stars.coins,
         mark(1),
-        within(entry.stars.time),
+        within(rules.stars.time),
         mark(2),
-        within(entry.stars.time_hard),
+        within(rules.stars.time_hard),
     )
 }
 
@@ -158,7 +158,10 @@ fn spawn(
                         .as_ref()
                         .and_then(|profile| level_record?.per_profile.get(profile));
                     let earned = record.map_or([false; 3], |record| record.stars);
-                    let detail = goals_text(entry, earned);
+                    let detail = match &entry.rules {
+                        LevelRules::Tilt(rules) => goals_text(rules, earned),
+                        LevelRules::Putt { par } => format!("par {par}"),
+                    };
                     let level = CurrentLevel {
                         mini_game: kind,
                         index,
@@ -214,26 +217,26 @@ mod tests {
 
     #[test]
     fn goals_show_coins_and_finish_within_times() {
-        let entry = LevelEntry {
+        let rules = TiltRules {
             stars: crate::progress::StarGoals {
                 coins: 3,
                 time: 28.0,
                 time_hard: 36.0,
             },
             time_limit: 45.0,
-            ..LevelEntry::test("b.map")
+            coins_required: 2,
         };
         assert_eq!(
-            goals_text(&entry, [true, true, false]),
+            goals_text(&rules, [true, true, false]),
             "[*] 3 coins  [*] in 17 s  [ ] in 9 s"
         );
-        assert!(goals_text(&entry, [false; 3]).starts_with("[ ] 3 coins"));
+        assert!(goals_text(&rules, [false; 3]).starts_with("[ ] 3 coins"));
         // Halves keep their decimal.
-        let entry = LevelEntry {
+        let rules = TiltRules {
             time_limit: 45.5,
-            ..entry
+            ..rules
         };
-        assert!(goals_text(&entry, [false; 3]).contains("in 17.5 s"));
+        assert!(goals_text(&rules, [false; 3]).contains("in 17.5 s"));
     }
     use crate::{level::CurrentLevel, state::AppState};
 

@@ -198,7 +198,10 @@ fn rebuild(
                         i + 1,
                         entry.profile,
                         entry.stars,
-                        format_elapsed(level.time_limit, entry.time_left),
+                        format_elapsed(
+                            level.tilt().map_or(0.0, |rules| rules.time_limit),
+                            entry.time_left
+                        ),
                         entry.coins
                     ),
                     22.0,
@@ -228,7 +231,10 @@ fn rebuild(
                     "{:<14} {:<9} {:>9}  {:<5}",
                     level.title,
                     stars_text(record.stars),
-                    format_elapsed(level.time_limit, record.best_time_left),
+                    format_elapsed(
+                        level.tilt().map_or(0.0, |rules| rules.time_limit),
+                        record.best_time_left
+                    ),
                     record.most_coins
                 ),
                 None => format!(
