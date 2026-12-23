@@ -10,10 +10,11 @@ use super::{MachineModels, ModelParts, fade::Fades, water_wheel::Rotor};
 use crate::{ball::GameLayer, level::Windmill};
 
 /// How dense the sails are, for their weight (a ball's is 1).
-const DENSITY: f32 = 0.35;
+const DENSITY: f32 = 1.0;
 /// How hard the motor can push, in newton-metres. In trials, a ball rolled straight through at
-/// 0.05; at 0.2 the sails stop it but don't throw it about.
-const MAX_TORQUE: f32 = 0.2;
+/// 0.05; at 0.4 the sails stop it but don't throw it about. How many putts get past hardly
+/// depends on this or the weight, though: that's down to how wide the sails are.
+const MAX_TORQUE: f32 = 0.4;
 /// How quickly the motor brings the sails back to their speed.
 const MOTOR_DAMPING: f32 = 20.0;
 

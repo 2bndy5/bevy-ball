@@ -6,5 +6,6 @@
         (file: "02_dogleg.map", title: "Dogleg", rules: Putt(par: 3)),
         (file: "03_hill.map", title: "Over the Hill", rules: Putt(par: 3)),
         (file: "04_watermill.map", title: "Watermill", rules: Putt(par: 3)),
+        (file: "05_windmill.map", title: "Windmill", rules: Putt(par: 3)),
     ],
 )

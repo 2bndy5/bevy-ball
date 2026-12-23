@@ -162,6 +162,14 @@ fn check_level(map: &QuakeMap, entry: &LevelEntry, context: &str) {
         count(map, "water_wheel") == 0 || count(map, "river") > 0,
         "{context}: a water_wheel needs a river to turn it"
     );
+    for mill in map.entities.iter().filter(|e| classname(e) == "windmill") {
+        // `hold_balls` takes much slower sails for stopped ones.
+        let speed = property(mill, "speed").map_or(1.0, |v| v.parse().expect("a number"));
+        assert!(
+            speed > 0.3,
+            "{context}: a windmill's speed ({speed}) is too low"
+        );
+    }
     match &entry.rules {
         LevelRules::Tilt(rules) => check_tilt_level(map, rules, context),
         LevelRules::Putt { par } => check_putt_hole(map, *par, context),

@@ -128,7 +128,7 @@ Tasks (see `nurfile`):
 | `nur trenchbroom`          | Install bevy-ball's game config into TrenchBroom.        |
 | `nur levels`               | Regenerate the `.map` files made by `tools/levels/` scripts. |
 | `nur textures`             | Regenerate the level textures.                          |
-| `nur trials`               | Putt 540 balls at the water wheel: none may get stuck.  |
+| `nur trials`               | Putt hundreds of balls at machines: none may get stuck. |
 | `nur models`               | Export `models/*.blend` to `assets/models/` (needs [Blender]). |
 
 On Linux, Bevy needs `libasound2-dev libudev-dev libwayland-dev` (or your distro's equivalents).
