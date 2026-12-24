@@ -37,6 +37,11 @@ impl Hopper {
         self.wanted = GRACE;
     }
 
+    /// Whether a press is still waiting for the ground.
+    pub fn pressed(&self) -> bool {
+        self.wanted > 0.0
+    }
+
     /// `dt` more seconds have passed. Whether to hop now.
     pub fn step(&mut self, on_ground: bool, double: bool, dt: f32) -> bool {
         // Contacts are a step old, so just after a hop the ball still seems to be on the ground.

@@ -9,6 +9,7 @@
 use bevy::prelude::*;
 
 pub mod abilities;
+pub mod actions;
 pub mod ball;
 pub mod camera;
 pub mod font;
@@ -265,6 +266,7 @@ impl Plugin for GamePlugin {
         app.add_plugins((
             StatePlugin,
             PlayerInputPlugin,
+            actions::ActionsPlugin,
             TiltPlugin,
             BallPlugin,
             abilities::AbilitiesPlugin,

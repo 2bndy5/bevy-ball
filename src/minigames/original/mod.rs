@@ -12,6 +12,8 @@ use bevy::prelude::*;
 use bevy_trenchbroom::physics::SceneCollidersReady;
 
 use crate::{
+    abilities::hop::Hopper,
+    actions::{ActionInput, ActionSystems},
     ball::Ball,
     camera::PlayerCamera,
     input::CalibrationCountdown,
@@ -114,6 +116,13 @@ impl Plugin for OriginalPlugin {
                 )
                     .chain()
                     .run_if(in_state(OriginalPhase::Running)),
+            )
+            .add_systems(
+                PreUpdate,
+                pass_on_presses
+                    .after(ActionSystems)
+                    .run_if(in_state(OriginalPhase::Running))
+                    .run_if(not(resource_exists::<CalibrationCountdown>)),
             )
             .add_systems(
                 Update,
@@ -242,6 +251,18 @@ fn handle_contacts(
             run.0.reach_goal();
         } else if fall_zones.contains(other) {
             run.0.fall();
+        }
+    }
+}
+
+/// Players' action buttons go to their balls, while the attempt lasts.
+fn pass_on_presses(players: Query<&ActionInput>, mut balls: Query<(&Ball, &mut Hopper)>) {
+    for (ball, mut hopper) in &mut balls {
+        let Ok(input) = players.get(ball.player) else {
+            continue;
+        };
+        if input.hop {
+            hopper.press();
         }
     }
 }
@@ -842,6 +863,39 @@ mod tests {
         app.update();
         assert!(app.world().resource::<Run>().0.time_left < 60.0);
         assert!(!app.world().resource::<Time<Physics>>().is_paused());
+    }
+
+    /// Whether the ball is waiting to hop after its player presses the button for one frame.
+    fn press_hop(app: &mut App, ball: Entity) -> bool {
+        let player = app.world().get::<Ball>(ball).unwrap().player;
+        let hop = ActionInput {
+            hop: true,
+            ..default()
+        };
+        app.world_mut().entity_mut(player).insert(hop);
+        app.update();
+        app.world_mut().entity_mut(player).remove::<ActionInput>();
+        app.world().get::<Hopper>(ball).unwrap().pressed()
+    }
+
+    #[test]
+    fn a_press_reaches_the_players_ball() {
+        let (mut app, ball) = app(0);
+        let player = app.world_mut().spawn_empty().id();
+        let other = app.world_mut().spawn(Ball { player }).id();
+        assert!(press_hop(&mut app, ball));
+        assert!(!app.world().get::<Hopper>(other).unwrap().pressed());
+    }
+
+    #[test]
+    fn no_hops_while_calibrating_or_over() {
+        let (mut calibrating, ball) = app(0);
+        calibrating.insert_resource(countdown());
+        assert!(!press_hop(&mut calibrating, ball));
+
+        let (mut over, ball) = app(0);
+        win(&mut over, ball);
+        assert!(!press_hop(&mut over, ball));
     }
 
     #[test]
