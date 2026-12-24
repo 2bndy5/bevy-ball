@@ -6,7 +6,9 @@ use std::{fs, path::Path};
 
 use quake_map::{Brush, Entity, QuakeMap};
 
-use super::{LevelEntry, LevelRules, LevelSet, TiltRules};
+use bevy_trenchbroom::fgd::FgdType;
+
+use super::{LevelEntry, LevelRules, LevelSet, PickupKind, TiltRules};
 use crate::minigames::MiniGameKind;
 
 fn property<'a>(entity: &'a Entity, key: &str) -> Option<&'a str> {
@@ -170,6 +172,11 @@ fn check_level(map: &QuakeMap, entry: &LevelEntry, context: &str) {
             "{context}: a windmill's speed ({speed}) is too low"
         );
     }
+    for pickup in map.entities.iter().filter(|e| classname(e) == "pickup") {
+        if let Some(Err(problem)) = property(pickup, "kind").map(PickupKind::fgd_parse) {
+            panic!("{context}: {problem}");
+        }
+    }
     match &entry.rules {
         LevelRules::Tilt(rules) => check_tilt_level(map, rules, context),
         LevelRules::Putt { par } => check_putt_hole(map, *par, context),
@@ -200,6 +207,18 @@ fn every_shipped_level_is_valid() {
             check_level(&map, entry, &path.display().to_string());
         }
     }
+}
+
+#[test]
+fn pickup_kinds_read_from_maps() {
+    for (name, kind) in [
+        ("double_hop", PickupKind::DoubleHop),
+        ("boost", PickupKind::Boost),
+    ] {
+        assert_eq!(PickupKind::fgd_parse(name).unwrap(), kind);
+        assert_eq!(kind.fgd_to_string_unquoted(), name);
+    }
+    assert!(PickupKind::fgd_parse("jetpack").is_err());
 }
 
 #[test]

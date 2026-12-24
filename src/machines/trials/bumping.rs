@@ -16,7 +16,7 @@ use crate::{
     state::AppState,
 };
 
-const HOLES: [&str; 7] = [
+pub(super) const HOLES: [&str; 7] = [
     "01_straight.map",
     "02_dogleg.map",
     "03_hill.map",

@@ -137,8 +137,9 @@ pub fn camera_pose(camera: &PlayerCamera, tilt: Quat) -> Transform {
     }
 }
 
+/// Moves each camera after its player's ball.
 #[allow(clippy::type_complexity)]
-fn chase(
+pub fn chase(
     time: Res<Time>,
     config: Res<TiltConfig>,
     follow: Res<CameraFollow>,

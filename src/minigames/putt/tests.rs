@@ -12,6 +12,7 @@ use crate::{
 };
 
 mod bumps;
+mod hops;
 
 const TEE: Vec3 = Vec3::new(1.0, 0.0, 2.0);
 const CUP: Vec3 = Vec3::new(1.0, -0.5, -20.0);
@@ -181,7 +182,10 @@ fn stop_at(app: &mut App, at: Vec3, resting: Resting) {
                 velocity.0 = Vec3::ZERO;
             }
             transform.translation = at;
-            *rest = resting;
+            *rest = Resting {
+                height: at.y,
+                ..resting
+            };
         }
     }
     app.update();
@@ -190,6 +194,7 @@ fn stop_at(app: &mut App, at: Vec3, resting: Resting) {
 
 const STILL: Resting = Resting {
     still_for: 1.0,
+    height: 0.0,
     rolling_for: 3.0,
     held: false,
 };
@@ -695,6 +700,10 @@ fn a_push_drops_the_aim_even_with_a_key_held() {
 fn a_putt_is_not_taken_for_a_push() {
     // With the keys, the putt and the check for pushes happen in the same frame.
     let mut app = aiming_from_a_lie();
+    // Just after a ball stops, Space doesn't count yet.
+    for _ in 0..5 {
+        app.update();
+    }
     app.world_mut()
         .resource_mut::<ButtonInput<KeyCode>>()
         .press(KeyCode::Space);

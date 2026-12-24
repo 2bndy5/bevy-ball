@@ -12,6 +12,14 @@ use bevy::prelude::*;
 use bevy_trenchbroom::physics::SceneCollidersReady;
 
 use crate::{
+    abilities::{
+        boost::Boost,
+        hop::{DoubleHop, Hopper},
+        pickup::{Holding, Spend, TakeSystems, effect_left},
+        ribbon::Ribbon,
+    },
+    action_hud::{ActionStatus, HopStatus},
+    actions::{ActionInput, ActionSystems},
     ball::Ball,
     camera::PlayerCamera,
     input::CalibrationCountdown,
@@ -115,6 +123,14 @@ impl Plugin for OriginalPlugin {
                     .chain()
                     .run_if(in_state(OriginalPhase::Running)),
             )
+            .configure_sets(Update, TakeSystems.run_if(in_state(OriginalPhase::Running)))
+            .add_systems(
+                PreUpdate,
+                pass_on_presses
+                    .after(ActionSystems)
+                    .run_if(in_state(OriginalPhase::Running))
+                    .run_if(not(resource_exists::<CalibrationCountdown>)),
+            )
             .add_systems(
                 Update,
                 (
@@ -130,6 +146,8 @@ impl Plugin for OriginalPlugin {
                     results_input.run_if(in_state(OriginalPhase::Results)),
                 ),
             )
+            .init_resource::<ActionStatus>()
+            .add_systems(Update, show_actions.run_if(in_state(MiniGame::Original)))
             .add_systems(Update, pause_physics_while_calibrating)
             .add_systems(OnEnter(OriginalPhase::Results), record_win_once)
             .add_systems(OnExit(MiniGame::Original), leave_original);
@@ -244,6 +262,48 @@ fn handle_contacts(
             run.0.fall();
         }
     }
+}
+
+/// Players' action buttons go to their balls, while the attempt lasts.
+fn pass_on_presses(
+    players: Query<&ActionInput>,
+    mut balls: Query<(Entity, &Ball, &mut Hopper)>,
+    mut commands: Commands,
+) {
+    for (entity, ball, mut hopper) in &mut balls {
+        let Ok(input) = players.get(ball.player) else {
+            continue;
+        };
+        if input.hop {
+            hopper.press();
+        }
+        if input.spend {
+            commands.trigger(Spend { ball: entity });
+        }
+    }
+}
+
+/// Tells the HUD what the player can do: nothing between attempts or while calibrating.
+#[allow(clippy::type_complexity)]
+fn show_actions(
+    phase: Res<State<OriginalPhase>>,
+    run: Option<Res<Run>>,
+    calibrating: Option<Res<CalibrationCountdown>>,
+    balls: Query<(Option<&Holding>, Option<&DoubleHop>, Option<&Boost>), With<Ball>>,
+    mut status: ResMut<ActionStatus>,
+) {
+    let playing = *phase.get() == OriginalPhase::Running && run.is_some() && calibrating.is_none();
+    let now = balls
+        .iter()
+        .next()
+        .filter(|_| playing)
+        .map(|(holding, double_hop, boost)| ActionStatus {
+            hop: Some(HopStatus::default()),
+            held: Some(holding.map(|holding| holding.0)),
+            effect: effect_left(double_hop, boost),
+            controls: None,
+        });
+    status.set_if_neq(now.unwrap_or_default());
 }
 
 /// A ball far below the level has fallen off, even where there's no `fall_zone`.
@@ -443,11 +503,14 @@ fn results_input(
     }
 }
 
+/// Picks out what an attempt leaves behind besides the level: balls, and the ribbons after them.
+type Leftover = Or<(With<Ball>, With<Ribbon>)>;
+
 /// Leaving "original" (back to the menu): remove the level, balls, cameras and the attempt.
 fn leave_original(
     mut commands: Commands,
     roots: Query<Entity, With<LevelRoot>>,
-    balls: Query<Entity, With<Ball>>,
+    balls: Query<Entity, Leftover>,
     cameras: Query<Entity, With<PlayerCamera>>,
 ) {
     despawn_level(&mut commands, &roots);
@@ -470,7 +533,7 @@ fn restart(
     set_assets: &Assets<LevelSet>,
     current: CurrentLevel,
     roots: &Query<Entity, With<LevelRoot>>,
-    balls: &Query<Entity, With<Ball>>,
+    balls: &Query<Entity, Leftover>,
     next_phase: &mut NextState<OriginalPhase>,
 ) {
     despawn_level(commands, roots);
@@ -493,7 +556,7 @@ fn retry_level(
     set_assets: Res<Assets<LevelSet>>,
     current: Res<CurrentLevel>,
     roots: Query<Entity, With<LevelRoot>>,
-    balls: Query<Entity, With<Ball>>,
+    balls: Query<Entity, Leftover>,
     mut next_phase: ResMut<NextState<OriginalPhase>>,
 ) {
     restart(
@@ -517,7 +580,7 @@ fn next_level(
     set_assets: Res<Assets<LevelSet>>,
     mut current: ResMut<CurrentLevel>,
     roots: Query<Entity, With<LevelRoot>>,
-    balls: Query<Entity, With<Ball>>,
+    balls: Query<Entity, Leftover>,
     mut next_phase: ResMut<NextState<OriginalPhase>>,
 ) {
     let count = sets
@@ -842,6 +905,101 @@ mod tests {
         app.update();
         assert!(app.world().resource::<Run>().0.time_left < 60.0);
         assert!(!app.world().resource::<Time<Physics>>().is_paused());
+    }
+
+    /// Whether the ball is waiting to hop after its player presses the button for one frame.
+    fn press_hop(app: &mut App, ball: Entity) -> bool {
+        let player = app.world().get::<Ball>(ball).unwrap().player;
+        let hop = ActionInput {
+            hop: true,
+            ..default()
+        };
+        app.world_mut().entity_mut(player).insert(hop);
+        app.update();
+        app.world_mut().entity_mut(player).remove::<ActionInput>();
+        app.world().get::<Hopper>(ball).unwrap().pressed()
+    }
+
+    #[test]
+    fn spending_reaches_the_players_ball() {
+        #[derive(Resource, Default)]
+        struct Spent(Vec<Entity>);
+        let (mut app, ball) = app(0);
+        app.init_resource::<Spent>()
+            .add_observer(|spend: On<Spend>, mut spent: ResMut<Spent>| spent.0.push(spend.ball));
+        let player = app.world().get::<Ball>(ball).unwrap().player;
+        app.world_mut().entity_mut(player).insert(ActionInput {
+            spend: true,
+            ..default()
+        });
+        app.update();
+        assert_eq!(app.world().resource::<Spent>().0, [ball]);
+    }
+
+    /// Playing with a boosted ball that holds something, and the ribbon it leaves.
+    fn boosting() -> App {
+        use crate::{
+            abilities::{boost::Boost, pickup::Holding},
+            level::PickupKind,
+        };
+        let mut app = app_with_set(0);
+        let player = app.world_mut().spawn_empty().id();
+        app.world_mut().spawn((
+            Ball { player },
+            Transform::default(),
+            Boost { left: 1.0 },
+            Holding(PickupKind::Boost),
+        ));
+        app.update();
+        assert_eq!(leftovers(&mut app), 2);
+        app
+    }
+
+    /// How many things there are that belong to an attempt in progress.
+    fn leftovers(app: &mut App) -> usize {
+        app.world_mut()
+            .query_filtered::<(), Leftover>()
+            .iter(app.world())
+            .count()
+    }
+
+    #[test]
+    fn a_new_attempt_starts_without_effects() {
+        let mut app = boosting();
+        app.world_mut().trigger(RetryLevel);
+        app.update();
+        assert_eq!(leftovers(&mut app), 0);
+
+        let mut app = boosting();
+        app.world_mut().trigger(NextLevel);
+        app.update();
+        assert_eq!(leftovers(&mut app), 0);
+
+        let mut app = boosting();
+        app.world_mut().trigger(BackToMenu);
+        app.update();
+        app.update();
+        assert_eq!(leftovers(&mut app), 0);
+    }
+
+    #[test]
+    fn a_press_reaches_the_players_ball() {
+        let (mut app, ball) = app(0);
+        let player = app.world_mut().spawn_empty().id();
+        let other = app.world_mut().spawn(Ball { player }).id();
+        assert!(press_hop(&mut app, ball));
+        assert!(!app.world().get::<Hopper>(other).unwrap().pressed());
+    }
+
+    #[test]
+    fn no_hops_while_calibrating_or_over() {
+        let (mut calibrating, ball) = app(0);
+        calibrating.insert_resource(countdown());
+        assert!(!press_hop(&mut calibrating, ball));
+
+        let (mut over, ball) = app(0);
+        win(&mut over, ball);
+        assert!(!press_hop(&mut over, ball));
     }
 
     #[test]

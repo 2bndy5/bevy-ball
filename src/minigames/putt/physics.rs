@@ -15,6 +15,9 @@ use crate::{
 pub const ROLL_DECELERATION: f32 = 0.8;
 /// Slower than this (m/s) counts as still...
 const STILL_SPEED: f32 = 0.05;
+/// ...if it also stays within this height (metres). Speed won't do for that: after a hop, a ball
+/// can go on bouncing less than a centimetre high for good.
+const STILL_HEIGHT: f32 = 0.025;
 /// ...and after this many seconds of being still, the ball is at rest.
 const REST_AFTER: f32 = 0.5;
 /// A ball still moving after this many seconds is stuck in something.
@@ -36,18 +39,21 @@ pub struct PuttBall {
 pub struct Resting {
     pub still_for: f32,
     pub rolling_for: f32,
+    /// How high it was when it last began to be still.
+    pub height: f32,
     /// A machine has hold of it (see [`crate::machines`]): it can't be played from there.
     pub held: bool,
 }
 
 impl Resting {
-    /// `dt` more seconds have passed, with the ball moving at `speed`.
-    pub fn tick(&mut self, speed: f32, dt: f32) {
+    /// `dt` more seconds have passed, with the ball going sideways at `speed`, and now at `height`.
+    pub fn tick(&mut self, speed: f32, height: f32, dt: f32) {
         self.rolling_for += dt;
-        if speed < STILL_SPEED {
+        if speed < STILL_SPEED && (height - self.height).abs() < STILL_HEIGHT {
             self.still_for += dt;
         } else {
             self.still_for = 0.0;
+            self.height = height;
         }
     }
 
@@ -133,9 +139,10 @@ fn roll_to_a_stop(
     }
 }
 
-fn track_rest(time: Res<Time>, mut balls: Query<(&LinearVelocity, &mut Resting)>) {
-    for (velocity, mut resting) in &mut balls {
-        resting.tick(velocity.length(), time.delta_secs());
+fn track_rest(time: Res<Time>, mut balls: Query<(&LinearVelocity, &Transform, &mut Resting)>) {
+    for (velocity, at, mut resting) in &mut balls {
+        let speed = velocity.xz().length();
+        resting.tick(speed, at.translation.y, time.delta_secs());
     }
 }
 
@@ -418,21 +425,36 @@ mod tests {
     }
 
     #[test]
+    fn a_tremble_is_rest_but_going_up_or_down_is_not() {
+        let mut trembling = Resting::default();
+        let mut lifted = Resting::default();
+        let mut hopping = Resting::default();
+        for i in 0..60 {
+            let time = i as f32 / 60.0;
+            trembling.tick(0.0, 2.0 + 0.007 * (time * 40.0).sin(), 1.0 / 60.0);
+            lifted.tick(0.0, 0.06 * time, 1.0 / 60.0);
+            hopping.tick(0.0, 3.13 * time - 4.9 * time * time, 1.0 / 60.0);
+            assert!(!lifted.at_rest() && (time > 0.63 || !hopping.at_rest()));
+        }
+        assert!(trembling.at_rest());
+    }
+
+    #[test]
     fn resting_takes_a_moment_and_jamming_half_a_minute() {
         let mut resting = Resting::default();
-        resting.tick(0.0, 0.4);
+        resting.tick(0.0, 0.0, 0.4);
         assert!(!resting.at_rest());
-        resting.tick(1.0, 0.1);
-        resting.tick(0.0, 0.4);
+        resting.tick(1.0, 0.0, 0.1);
+        resting.tick(0.0, 0.0, 0.4);
         assert!(!resting.at_rest(), "moving starts the wait again");
-        resting.tick(0.0, 0.2);
+        resting.tick(0.0, 0.0, 0.2);
         assert!(resting.at_rest());
         let mut rolling = Resting::default();
-        rolling.tick(1.0, 29.0);
+        rolling.tick(1.0, 0.0, 29.0);
         assert!(!rolling.jammed());
-        rolling.tick(1.0, 1.5);
+        rolling.tick(1.0, 0.0, 1.5);
         assert!(rolling.jammed());
-        rolling.tick(0.0, 1.0);
+        rolling.tick(0.0, 0.0, 1.0);
         assert!(!rolling.jammed(), "it came to rest after all");
         rolling.held = true;
         assert!(rolling.jammed(), "but not where it can be played");

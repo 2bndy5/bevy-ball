@@ -25,6 +25,8 @@ use crate::{
 };
 
 mod bumping;
+mod hops;
+mod original;
 mod tunnels;
 mod watermill;
 mod windmill;
@@ -82,6 +84,13 @@ struct Course {
 impl Course {
     /// The hole, its machines turning.
     fn new(file: &str) -> Self {
+        let mut course = Self::load(MiniGameKind::Putt, file);
+        course.run(4.0);
+        course
+    }
+
+    /// A level of either mini-game, just loaded.
+    fn load(kind: MiniGameKind, file: &str) -> Self {
         let mut app = physics_app_with(|app| {
             app.add_plugins((
                 StatesPlugin,
@@ -113,7 +122,7 @@ impl Course {
         let hole: Handle<WorldAsset> = app
             .world()
             .resource::<AssetServer>()
-            .load(scene_path(MiniGameKind::Putt, file));
+            .load(scene_path(kind, file));
         app.world_mut()
             .spawn((LevelRoot, WorldAssetRoot(hole.clone())));
         update_until(&mut app, |app| {
@@ -122,9 +131,7 @@ impl Course {
             app.world().contains_resource::<Built>()
         });
         let ball = Entity::PLACEHOLDER;
-        let mut course = Self { app, ball };
-        course.run(4.0);
-        course
+        Self { app, ball }
     }
 
     fn run(&mut self, seconds: f32) {
@@ -258,27 +265,40 @@ fn rough_play(file: &str, spots: &[Vec3], playable: impl Fn(Vec3) -> bool + Sync
     assert!(count(End::Off) * 100 < ends.len());
 }
 
-/// Plays every shot on half the cores, each thread on its own copy of the hole.
+/// Plays every shot at a hole.
 fn volley<S: Sync, R: Send>(
     file: &str,
     shots: &[S],
     play: impl Fn(&mut Course, &S) -> R + Sync,
 ) -> Vec<R> {
+    volley_on(|| Course::new(file), shots, play)
+}
+
+/// Plays every shot on half the cores, each thread on its own copy of the course.
+fn volley_on<S: Sync, R: Send>(
+    load: impl Fn() -> Course + Sync,
+    shots: &[S],
+    play: impl Fn(&mut Course, &S) -> R + Sync,
+) -> Vec<R> {
     let workers = std::thread::available_parallelism().map_or(2, |n| (n.get() / 2).max(1));
-    let play = &play;
+    let (load, play) = (&load, &play);
     std::thread::scope(|scope| {
         let threads: Vec<_> = (0..workers)
             .map(|worker| {
-                let mine = shots.iter().skip(worker).step_by(workers);
+                let mine = shots.iter().enumerate().skip(worker).step_by(workers);
                 scope.spawn(move || {
-                    let mut course = Course::new(file);
-                    mine.map(|shot| play(&mut course, shot)).collect::<Vec<_>>()
+                    let mut course = load();
+                    mine.map(|(i, shot)| (i, play(&mut course, shot)))
+                        .collect::<Vec<_>>()
                 })
             })
             .collect();
-        threads
+        let mut results: Vec<_> = threads
             .into_iter()
             .flat_map(|thread| thread.join().unwrap())
-            .collect()
+            .collect();
+        // In the order of the shots again.
+        results.sort_by_key(|(i, _)| *i);
+        results.into_iter().map(|(_, result)| result).collect()
     })
 }

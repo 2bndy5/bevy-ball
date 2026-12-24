@@ -4,6 +4,7 @@ use bevy::{ecs::system::SystemParam, prelude::*};
 use bevy_trenchbroom::physics::SceneCollidersReady;
 
 use crate::{
+    abilities::hop::Hopper,
     input::Player,
     level::{BallStart, CurrentLevel, LevelRoot},
     minigames::MiniGameKind,
@@ -15,6 +16,7 @@ pub const BALL_RADIUS: f32 = 0.25;
 
 /// A player's ball.
 #[derive(Component, Debug, Clone, Copy)]
+#[require(Hopper)]
 pub struct Ball {
     /// The [`Player`] entity that controls it.
     pub player: Entity,
@@ -365,6 +367,7 @@ pub(crate) mod tests {
             bevy::world_serialization::WorldSerializationPlugin,
             PhysicsPlugins::default().with_collision_hooks::<BallContactHooks>(),
             BallPlugin,
+            crate::abilities::AbilitiesPlugin,
             TiltPlugin,
         ))
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(

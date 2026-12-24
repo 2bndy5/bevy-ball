@@ -6,6 +6,9 @@ use crate::party::TurnOrder;
 /// A hole ends, unsunk, once a player has taken this many strokes.
 pub const MAX_STROKES: u32 = 10;
 
+/// How often each player can hop on each hole.
+pub const HOPS: u32 = 2;
+
 /// How a player did on one hole.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HoleScore {
@@ -35,6 +38,8 @@ pub struct Round {
     hole: usize,
     /// Strokes on this hole, per player.
     strokes: Vec<u32>,
+    /// Hops left for each player on this hole.
+    hops: Vec<u32>,
     /// `scores[player][hole]`.
     scores: Vec<Vec<Option<HoleScore>>>,
     order: TurnOrder,
@@ -50,6 +55,7 @@ impl Round {
         Self {
             hole: 0,
             strokes: vec![0; players],
+            hops: vec![HOPS; players],
             scores: vec![vec![None; pars.len()]; players],
             pars,
             order: TurnOrder::default(),
@@ -130,6 +136,16 @@ impl Round {
         self.add_stroke(player);
     }
 
+    /// How often `player` can still hop on this hole.
+    pub fn hops_left(&self, player: usize) -> u32 {
+        self.hops[player]
+    }
+
+    /// `player`'s ball hopped.
+    pub fn hop(&mut self, player: usize) {
+        self.hops[player] = self.hops[player].saturating_sub(1);
+    }
+
     fn add_stroke(&mut self, player: usize) {
         if !self.finished(player) {
             self.strokes[player] = (self.strokes[player] + 1).min(MAX_STROKES);
@@ -170,6 +186,7 @@ impl Round {
         }
         self.hole += 1;
         self.strokes.fill(0);
+        self.hops.fill(HOPS);
         true
     }
 
@@ -215,6 +232,19 @@ mod tests {
         round.shoot(player);
         round.sink(player);
         round.settle(player, &[])
+    }
+
+    #[test]
+    fn every_hole_brings_new_hops() {
+        let mut round = Round::new(2, vec![2, 2]);
+        for left in [1, 0, 0] {
+            round.hop(0);
+            assert_eq!((round.hops_left(0), round.hops_left(1)), (left, HOPS));
+        }
+        ace(&mut round, 0);
+        ace(&mut round, 1);
+        assert!(round.next_hole());
+        assert_eq!((round.hops_left(0), round.hops_left(1)), (HOPS, HOPS));
     }
 
     #[test]

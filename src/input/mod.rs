@@ -9,6 +9,7 @@ use bevy::prelude::*;
 mod sensors_web;
 
 use crate::{
+    actions::ActionInput,
     ball::BallSpawned,
     minigames::original::OriginalPhase,
     motion::{tilt_from_gravity, to_screen_frame},
@@ -18,6 +19,7 @@ use crate::{
 
 /// A person playing. Player 0 always exists.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+#[require(ActionInput)]
 pub struct Player {
     pub index: u8,
 }

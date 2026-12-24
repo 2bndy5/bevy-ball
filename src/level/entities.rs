@@ -17,7 +17,11 @@
 //! later in the main world by observers instead; see [`super::LevelPlugin`].
 use avian3d::prelude::*;
 use bevy::prelude::*;
-use bevy_trenchbroom::prelude::*;
+use bevy_trenchbroom::{
+    class::{ChoicesKey, QuakeClassPropertyType},
+    fgd::FgdType,
+    prelude::*,
+};
 
 /// The level's static geometry. (A level's rules, like its time limit and star goals, live in
 /// its [`super::LevelSet`] entry, not in the map.)
@@ -128,6 +132,50 @@ impl Default for Coin {
     fn default() -> Self {
         Self { value: 1 }
     }
+}
+
+/// What a [`Pickup`] gives.
+#[derive(Reflect, Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum PickupKind {
+    #[default]
+    DoubleHop,
+    Boost,
+}
+
+/// How a kind is written in a map, and offered as a list of choices in the editor. (Deriving
+/// `FgdType` would do this too, but name them `DoubleHop`, unlike everything else in a map.)
+impl FgdType for PickupKind {
+    const PROPERTY_TYPE: QuakeClassPropertyType = QuakeClassPropertyType::Choices(&[
+        (ChoicesKey::String("double_hop"), "Double hop"),
+        (ChoicesKey::String("boost"), "Boost"),
+    ]);
+
+    fn fgd_parse(input: &str) -> bevy_trenchbroom::anyhow::Result<Self> {
+        match input {
+            "double_hop" => Ok(Self::DoubleHop),
+            "boost" => Ok(Self::Boost),
+            _ => Err(bevy_trenchbroom::anyhow::anyhow!(
+                "{input} isn't a kind of pickup: use double_hop or boost"
+            )),
+        }
+    }
+
+    fn fgd_to_string_unquoted(&self) -> String {
+        match self {
+            Self::DoubleHop => "double_hop",
+            Self::Boost => "boost",
+        }
+        .into()
+    }
+}
+
+/// An ability to pick up. A ball holds one at a time; it comes back a while after it's taken.
+/// See [`crate::abilities::pickup`].
+#[point_class(base(Transform, Visibility), color(80 200 255), size(-16 -16 -16, 16 16 16))]
+#[derive(Debug, Clone, Default)]
+pub struct Pickup {
+    /// What it gives: `double_hop` or `boost`.
+    pub kind: PickupKind,
 }
 
 /// Touching this means the ball fell off the level. Texture it with `trigger`; those faces are

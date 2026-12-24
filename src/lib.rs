@@ -8,6 +8,9 @@
 //! quick tour of the game.
 use bevy::prelude::*;
 
+pub mod abilities;
+pub mod action_hud;
+pub mod actions;
 pub mod ball;
 pub mod camera;
 pub mod font;
@@ -264,12 +267,15 @@ impl Plugin for GamePlugin {
         app.add_plugins((
             StatePlugin,
             PlayerInputPlugin,
+            actions::ActionsPlugin,
             TiltPlugin,
             BallPlugin,
+            abilities::AbilitiesPlugin,
             CameraPlugin,
             OriginalPlugin,
             PuttPlugin,
             HudPlugin,
+            action_hud::ActionHudPlugin,
             ui::UiPlugin,
             menu::MenuPlugin,
         ))

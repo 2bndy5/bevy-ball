@@ -8,8 +8,18 @@ Format: `- [ ] **area**: problem — where — (found in)`.
 
 ## Open
 
-- [ ] **next feature**: pickups with temporary effects, such as a hop. Before couch co-op, because a
-  co-op puzzle may need one as its tool — (owner)
+- [ ] **idea**: hold several pickups, or unlock abilities by playing — `src/abilities/pickup.rs` —
+  (owner)
+- [ ] putt: a hop in the very last moment before a ball counts as at rest can end the turn while the
+  ball is in the air. Reset `Resting::still_for` in `count_hop` — `src/minigames/putt/hopping.rs` —
+  (hops and pickups review)
+- [ ] **ui**: with a keyboard or gamepad, nothing shows that your hands are empty; the design has an
+  empty slot — `src/action_hud.rs` `hint` — (hops and pickups review)
+- [ ] **tests**: `every_shot_with_hops` only checks that a ball can be putted a metre away from where
+  it landed, not that it can reach the cup, and hops at two fixed times — `src/machines/trials/hops.rs`
+  — (hops and pickups review)
+- [ ] **levels**: the star times of Hop To It, Double Up and Long Jump are estimates; adjust them
+  after playing — `assets/levels/original/set.ron` — (hops and pickups)
 - [ ] putt, bumping: a ball pushed while its player aims, or after their putt has stopped, and then
   stuck in a machine goes back to where it was last putted from, not to where it lay — (review)
 - [ ] putt, bumping: once a stroke has lasted 30 s, a ball that lay still all that time counts as
