@@ -8,6 +8,7 @@
 //! quick tour of the game.
 use bevy::prelude::*;
 
+pub mod abilities;
 pub mod ball;
 pub mod camera;
 pub mod font;
@@ -266,6 +267,7 @@ impl Plugin for GamePlugin {
             PlayerInputPlugin,
             TiltPlugin,
             BallPlugin,
+            abilities::AbilitiesPlugin,
             CameraPlugin,
             OriginalPlugin,
             PuttPlugin,
