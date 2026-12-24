@@ -12,6 +12,7 @@ use crate::{
 };
 
 mod bumps;
+mod hops;
 
 const TEE: Vec3 = Vec3::new(1.0, 0.0, 2.0);
 const CUP: Vec3 = Vec3::new(1.0, -0.5, -20.0);
@@ -181,7 +182,10 @@ fn stop_at(app: &mut App, at: Vec3, resting: Resting) {
                 velocity.0 = Vec3::ZERO;
             }
             transform.translation = at;
-            *rest = resting;
+            *rest = Resting {
+                height: at.y,
+                ..resting
+            };
         }
     }
     app.update();
@@ -190,6 +194,7 @@ fn stop_at(app: &mut App, at: Vec3, resting: Resting) {
 
 const STILL: Resting = Resting {
     still_for: 1.0,
+    height: 0.0,
     rolling_for: 3.0,
     held: false,
 };

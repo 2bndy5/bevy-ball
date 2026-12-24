@@ -7,6 +7,7 @@
 //! - [`shot`]: the math of a putt.
 //! - [`aim`]: reading the player's device, and the arrow.
 //! - [`physics`]: rolling to a stop, the cup, leaving the course.
+//! - `hopping`: hops during a putt.
 //! - [`bumping`]: strokes with everyone's ball on the course.
 //! - [`hud`]: everything on screen.
 use avian3d::prelude::{Collider, SimpleCollider};
@@ -39,6 +40,7 @@ use round::{MAX_STROKES, Next, Round};
 
 pub mod aim;
 pub mod bumping;
+mod hopping;
 pub mod hud;
 pub mod physics;
 pub mod round;
@@ -132,6 +134,7 @@ impl Plugin for PuttPlugin {
         aim::build(app);
         physics::build(app);
         hud::build(app);
+        hopping::build(app);
         app.add_sub_state::<PuttPhase>()
             .add_observer(start_course)
             .add_observer(hole_ready)

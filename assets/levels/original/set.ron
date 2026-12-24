@@ -41,5 +41,32 @@
                 stars: (coins: 4, time: 29.0, time_hard: 43.0),
             )),
         ),
+        (
+            file: "05_hop_to_it.map",
+            title: "Hop To It",
+            rules: Tilt((
+                time_limit: 45.0,
+                coins_required: 3,
+                stars: (coins: 4, time: 30.0, time_hard: 36.0),
+            )),
+        ),
+        (
+            file: "06_double_up.map",
+            title: "Double Up",
+            rules: Tilt((
+                time_limit: 45.0,
+                coins_required: 3,
+                stars: (coins: 4, time: 30.0, time_hard: 36.0),
+            )),
+        ),
+        (
+            file: "07_long_jump.map",
+            title: "Long Jump",
+            rules: Tilt((
+                time_limit: 45.0,
+                coins_required: 3,
+                stars: (coins: 4, time: 28.0, time_hard: 35.0),
+            )),
+        ),
     ],
 )

@@ -17,6 +17,7 @@ use super::{
     shot::{Shot, pulled},
 };
 use crate::{
+    actions::{ActionZones, pressed_in},
     ball::{BALL_RADIUS, BallSpawned},
     camera::PlayerCamera,
     party::{Device, Party, usable},
@@ -132,6 +133,7 @@ pub struct Devices<'w, 's> {
     keys: Option<Res<'w, ButtonInput<KeyCode>>>,
     gamepads: Query<'w, 's, (Entity, &'static Gamepad)>,
     cancel: Res<'w, CancelZone>,
+    actions: Option<Res<'w, ActionZones>>,
     phase: Option<Res<'w, State<PuttPhase>>>,
 }
 
@@ -174,6 +176,34 @@ impl Devices<'_, '_> {
                 .and_then(Window::cursor_position)
                 .is_some_and(|at| self.on_cancel(at));
         tapped || clicked
+    }
+
+    /// Whether the current player just pressed hop, on whatever they play with.
+    pub fn pressed_hop(&self) -> bool {
+        let on_screen = !matches!(self.current(), Device::Gamepad(_))
+            && pressed_in(
+                self.hop_zone(),
+                self.touches.as_deref(),
+                self.mouse.as_deref(),
+                &self.windows,
+            );
+        on_screen
+            || self
+                .keys()
+                .is_some_and(|keys| keys.just_pressed(KeyCode::Space))
+            || self
+                .pads()
+                .any(|pad| pad.just_pressed(GamepadButton::South))
+    }
+
+    /// Where the on-screen Hop button is, while it shows.
+    fn hop_zone(&self) -> Option<Rect> {
+        self.actions.as_ref().and_then(|zones| zones.hop)
+    }
+
+    /// Whether `at` is on the Hop button.
+    fn on_hop(&self, at: Vec2) -> bool {
+        self.hop_zone().is_some_and(|zone| zone.contains(at))
     }
 
     pub fn any_gamepad(&self) -> bool {
@@ -227,7 +257,11 @@ impl Devices<'_, '_> {
                     Pointer::Lost
                 };
             }
-            if let Some(touch) = touches.iter_just_pressed().next() {
+            // A finger on Hop is hopping, not turning the camera.
+            if let Some(touch) = touches
+                .iter_just_pressed()
+                .find(|touch| !self.on_hop(touch.position()))
+            {
                 return Pointer::Pressed(Some(touch.id()), touch.position());
             }
         }
@@ -242,7 +276,9 @@ impl Devices<'_, '_> {
         let Some(cursor) = window.cursor_position() else {
             return Pointer::Lost;
         };
-        if mouse.just_pressed(button) {
+        if mouse.just_pressed(button) && self.on_hop(cursor) {
+            Pointer::Idle
+        } else if mouse.just_pressed(button) {
             Pointer::Pressed(None, cursor)
         } else if mouse.just_released(button) {
             Pointer::Released(cursor)
@@ -738,6 +774,54 @@ mod tests {
         touch(&mut app, TouchPhase::Ended, back);
         app.update();
         assert!(shots(&app).is_empty());
+    }
+
+    const HOP: Vec2 = Vec2::new(1150.0, 600.0);
+
+    /// Watching a ball roll, with the Hop button on the screen.
+    fn rolling() -> App {
+        let mut app = app(Device::KeyboardPointer);
+        app.insert_resource(State::new(PuttPhase::Rolling));
+        app.insert_resource(ActionZones {
+            hop: Some(Rect::from_center_size(HOP, Vec2::splat(100.0))),
+            spend: None,
+        });
+        app
+    }
+
+    fn pressed_hop(app: &mut App) -> bool {
+        app.world_mut()
+            .run_system_cached(|devices: Devices| devices.pressed_hop())
+            .unwrap()
+    }
+
+    #[test]
+    fn a_finger_on_hop_doesnt_turn_the_camera() {
+        let mut app = rolling();
+        touch(&mut app, TouchPhase::Started, HOP);
+        assert!(pressed_hop(&mut app));
+        touch(&mut app, TouchPhase::Moved, HOP - Vec2::X * 200.0);
+        assert!(!pressed_hop(&mut app), "only as it lands");
+        assert_eq!(yaw(&mut app), 0.0);
+        // Anywhere else, it does turn.
+        touch(&mut app, TouchPhase::Ended, HOP);
+        touch(&mut app, TouchPhase::Started, HOP - Vec2::X * 300.0);
+        touch(&mut app, TouchPhase::Moved, HOP - Vec2::X * 500.0);
+        assert_ne!(yaw(&mut app), 0.0);
+    }
+
+    #[test]
+    fn hop_works_during_a_camera_drag() {
+        let mut app = rolling();
+        let from = Vec2::new(300.0, 300.0);
+        touch(&mut app, TouchPhase::Started, from);
+        touch(&mut app, TouchPhase::Moved, from + Vec2::X * 50.0);
+        let before = yaw(&mut app);
+        finger(&mut app, 8, TouchPhase::Started, HOP);
+        assert!(pressed_hop(&mut app));
+        assert_eq!(yaw(&mut app), before, "no jump");
+        touch(&mut app, TouchPhase::Moved, from + Vec2::X * 100.0);
+        assert!(yaw(&mut app) > before, "still turning");
     }
 
     #[test]

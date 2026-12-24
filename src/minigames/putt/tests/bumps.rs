@@ -29,7 +29,10 @@ fn stop_with(app: &mut App, member: usize, at: Vec3, resting: Resting) {
         if ball.member == member {
             velocity.0 = Vec3::ZERO;
             transform.translation = at;
-            *rest = resting;
+            *rest = Resting {
+                height: at.y,
+                ..resting
+            };
         }
     }
     app.update();
@@ -230,9 +233,12 @@ fn a_ball_dropping_in_just_as_its_turn_starts_passes_the_turn_on() {
     let mut app = both_teed_off();
     shoot(&mut app);
     stop_with(&mut app, 1, NEARER, STILL);
-    let mut query = app.world_mut().query::<&mut Resting>();
-    for mut resting in query.iter_mut(app.world_mut()) {
-        *resting = STILL;
+    let mut query = app.world_mut().query::<(&mut Resting, &Transform)>();
+    for (mut resting, at) in query.iter_mut(app.world_mut()) {
+        *resting = Resting {
+            height: at.translation.y,
+            ..STILL
+        };
     }
     app.update();
     // The turn has passed to Ana, but the new phase only starts next frame.
