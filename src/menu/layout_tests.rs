@@ -59,6 +59,9 @@ pub(super) fn laid_out(size: (u32, u32), profiles: &[&str]) -> App {
             "02_narrow_bridge.map",
             "03_ramp_up.map",
             "04_corner.map",
+            "05_hop_to_it.map",
+            "06_double_up.map",
+            "07_long_jump.map",
         ],
         &[
             "01_straight_putt.map",
@@ -703,4 +706,169 @@ fn a_mouse_click_types_in_the_box_itself() {
     click(&mut app, ButtonState::Released);
     assert_eq!(app.world().resource::<InputFocus>().get(), Some(entity));
     assert_eq!(app.world().resource::<Save>().0.profiles, ["Ana"]);
+}
+
+/// Playing "original" in a window of this size, by touch, with a pickup in hand.
+fn playing(size: (u32, u32)) -> App {
+    use crate::{
+        abilities::pickup::Holding,
+        ball::Ball,
+        level::{CurrentLevel, PickupKind},
+        menu::PlayLevel,
+        minigames::original::{Run, RunState},
+    };
+    let mut app = laid_out(size, &["Sam"]);
+    app.world_mut().trigger(PlayLevel(CurrentLevel {
+        mini_game: Original,
+        index: 0,
+    }));
+    settle(&mut app);
+    app.insert_resource(Run(RunState::new(60.0, 3)));
+    let mut players = app
+        .world_mut()
+        .query_filtered::<Entity, With<crate::input::Player>>();
+    let player = players.single(app.world()).expect("one player");
+    app.world_mut().spawn((
+        Ball { player },
+        Transform::default(),
+        Holding(PickupKind::Boost),
+    ));
+    // The UI is laid out for a camera; a real ball brings one along.
+    app.world_mut().spawn(Camera3d::default());
+    app.insert_resource(crate::actions::Controls::Touch);
+    resize(&mut app, size);
+    app
+}
+
+#[test]
+fn action_buttons_fit_and_stay_apart() {
+    use crate::{action_hud::ActionButton, actions::ActionZones};
+    for size in SIZES {
+        let mut app = playing(size);
+        let zones = *app.world().resource::<ActionZones>();
+        let (hop, spend) = (zones.hop.expect("Hop"), zones.spend.expect("Spend"));
+        let window = Rect::new(0.0, 0.0, size.0 as f32, size.1 as f32);
+        for zone in [hop, spend] {
+            let inside = window.inflate(-24.0);
+            assert_eq!(zone.intersect(inside), zone, "{size:?}: {zone:?}");
+            assert!(zone.width() >= 72.0 && zone.height() >= 72.0, "{zone:?}");
+        }
+        assert!(hop.intersect(spend).is_empty(), "{size:?}");
+        assert!(hop.center().x > spend.center().x, "hop is on the right");
+        // Nor over any text or button of the rest of the HUD.
+        let mut others = app.world_mut().query_filtered::<(
+            Entity,
+            &ComputedNode,
+            &UiGlobalTransform,
+            &InheritedVisibility,
+        ), Or<(With<Text>, With<bevy::ui_widgets::Button>)>>(
+        );
+        let mut parents = app.world_mut().query::<&ChildOf>();
+        let mut actions = app.world_mut().query::<&ActionButton>();
+        let world = app.world();
+        for (entity, node, place, visible) in others.iter(world) {
+            let mine = parents
+                .get(world, entity)
+                .is_ok_and(|parent| actions.get(world, parent.parent()).is_ok());
+            let other = rect(node, place);
+            if mine || !visible.get() || other.is_empty() {
+                continue;
+            }
+            for zone in [hop, spend] {
+                assert!(zone.intersect(other).is_empty(), "{size:?}: {other:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn action_buttons_only_show_with_touch() {
+    use crate::{
+        action_hud::ActionButton,
+        actions::{ActionZones, Controls},
+    };
+    let mut app = playing((390, 844));
+    let shown = |app: &mut App| {
+        let mut buttons = app
+            .world_mut()
+            .query_filtered::<&InheritedVisibility, With<ActionButton>>();
+        buttons
+            .iter(app.world())
+            .filter(|shown| shown.get())
+            .count()
+    };
+    assert_eq!(shown(&mut app), 2);
+    for controls in [Controls::Keyboard, Controls::Gamepad] {
+        app.insert_resource(controls);
+        app.update();
+        assert_eq!(shown(&mut app), 0);
+        assert_eq!(
+            *app.world().resource::<ActionZones>(),
+            ActionZones::default()
+        );
+    }
+}
+
+#[test]
+fn touching_hop_hops() {
+    use crate::{abilities::hop::Hopper, actions::ActionZones};
+    let mut app = playing((844, 390));
+    let position = app.world().resource::<ActionZones>().hop.unwrap().center();
+    let window = window(&mut app);
+    app.world_mut().write_message(TouchInput {
+        phase: TouchPhase::Started,
+        position,
+        window,
+        force: None,
+        id: 1,
+    });
+    app.update();
+    let mut hoppers = app.world_mut().query::<&Hopper>();
+    assert!(hoppers.single(app.world()).unwrap().pressed());
+}
+
+/// Hop is also the button for "Next": mashing it at the goal mustn't skip the results.
+#[test]
+fn mashing_hop_keeps_the_results() {
+    use crate::{
+        minigames::original::{OriginalPhase, Run},
+        state::AppState,
+    };
+    use bevy::time::TimeUpdateStrategy;
+    let mut app = playing((844, 390));
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(
+        std::time::Duration::from_millis(50),
+    ));
+    app.world_mut().resource_mut::<Run>().0.fall();
+    app.update();
+    app.update();
+    let over = |app: &App| {
+        app.world()
+            .get_resource::<State<OriginalPhase>>()
+            .is_some_and(|phase| *phase.get() == OriginalPhase::Results)
+    };
+    let pad = app.world_mut().spawn(Gamepad::default()).id();
+    let press = |app: &mut App| {
+        use bevy::input::gamepad::{RawGamepadButtonChangedEvent, RawGamepadEvent};
+        for value in [1.0, 0.0] {
+            let change = RawGamepadButtonChangedEvent::new(pad, GamepadButton::South, value);
+            app.world_mut()
+                .write_message(RawGamepadEvent::Button(change));
+            app.update();
+        }
+    };
+    assert!(over(&app));
+    press(&mut app);
+    press(&mut app);
+    assert!(over(&app), "0.2 s in, a press does nothing");
+    for _ in 0..10 {
+        app.update();
+    }
+    press(&mut app);
+    app.update();
+    assert!(!over(&app), "but later it does");
+    assert_eq!(
+        *app.world().resource::<State<AppState>>().get(),
+        AppState::Playing
+    );
 }

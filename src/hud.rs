@@ -18,8 +18,8 @@ use crate::{
     save::Save,
     state::MiniGame,
     ui::{
-        ButtonRole, DefaultFocus, TEXT, button, coloured_label, label, star_mark, star_total,
-        tap_button, with_icon,
+        ButtonRole, DefaultFocus, PressGuard, TEXT, button, coloured_label, label, star_mark,
+        star_total, tap_button, with_icon,
     },
 };
 
@@ -77,6 +77,7 @@ impl Plugin for HudPlugin {
                 (update_hud, show_calibrate, show_calibration_prompt)
                     .run_if(in_state(MiniGame::Original)),
             )
+            .add_systems(OnEnter(OriginalPhase::Results), guard_results)
             // After the win is recorded, so the panel can show its stars and top-ten place.
             .add_systems(
                 OnEnter(OriginalPhase::Results),
@@ -281,6 +282,13 @@ fn fixed(text: impl Bundle) -> impl Bundle {
             ..default()
         },
     )
+}
+
+/// How long the results ignore buttons, in seconds. Players may still be hopping when they win.
+const RESULTS_GUARD: f32 = 0.5;
+
+fn guard_results(mut guard: ResMut<PressGuard>) {
+    guard.0 = RESULTS_GUARD;
 }
 
 fn spawn_results(

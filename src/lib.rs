@@ -9,6 +9,7 @@
 use bevy::prelude::*;
 
 pub mod abilities;
+pub mod action_hud;
 pub mod actions;
 pub mod ball;
 pub mod camera;
@@ -274,6 +275,7 @@ impl Plugin for GamePlugin {
             OriginalPlugin,
             PuttPlugin,
             HudPlugin,
+            action_hud::ActionHudPlugin,
             ui::UiPlugin,
             menu::MenuPlugin,
         ))

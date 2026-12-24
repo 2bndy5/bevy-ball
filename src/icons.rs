@@ -33,6 +33,9 @@ pub const CLOSE: char = '\u{f0156}';
 pub const CALIBRATE: char = '\u{f14f1}';
 pub const MOTION: char = '\u{f0475}';
 pub const STATS: char = '\u{f0d25}';
+pub const HOP: char = '\u{f0737}';
+pub const DOUBLE_HOP: char = '\u{f013f}';
+pub const BOOST: char = '\u{f0238}';
 /// The "original" mini-game: tilting.
 pub const TILT_GAME: char = '\u{f0464}';
 pub const PUTT_GAME: char = '\u{f0823}';
@@ -57,6 +60,9 @@ pub const ALL: &[char] = &[
     CALIBRATE,
     MOTION,
     STATS,
+    HOP,
+    DOUBLE_HOP,
+    BOOST,
     TILT_GAME,
     PUTT_GAME,
 ];

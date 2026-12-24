@@ -13,10 +13,12 @@ use bevy_trenchbroom::physics::SceneCollidersReady;
 
 use crate::{
     abilities::{
-        hop::Hopper,
-        pickup::{Spend, TakeSystems},
+        boost::Boost,
+        hop::{DoubleHop, Hopper},
+        pickup::{Holding, Spend, TakeSystems, effect_left},
         ribbon::Ribbon,
     },
+    action_hud::{ActionStatus, HopStatus},
     actions::{ActionInput, ActionSystems},
     ball::Ball,
     camera::PlayerCamera,
@@ -144,6 +146,8 @@ impl Plugin for OriginalPlugin {
                     results_input.run_if(in_state(OriginalPhase::Results)),
                 ),
             )
+            .init_resource::<ActionStatus>()
+            .add_systems(Update, show_actions.run_if(in_state(MiniGame::Original)))
             .add_systems(Update, pause_physics_while_calibrating)
             .add_systems(OnEnter(OriginalPhase::Results), record_win_once)
             .add_systems(OnExit(MiniGame::Original), leave_original);
@@ -277,6 +281,28 @@ fn pass_on_presses(
             commands.trigger(Spend { ball: entity });
         }
     }
+}
+
+/// Tells the HUD what the player can do: nothing between attempts or while calibrating.
+#[allow(clippy::type_complexity)]
+fn show_actions(
+    phase: Res<State<OriginalPhase>>,
+    run: Option<Res<Run>>,
+    calibrating: Option<Res<CalibrationCountdown>>,
+    balls: Query<(Option<&Holding>, Option<&DoubleHop>, Option<&Boost>), With<Ball>>,
+    mut status: ResMut<ActionStatus>,
+) {
+    let playing = *phase.get() == OriginalPhase::Running && run.is_some() && calibrating.is_none();
+    let now = balls
+        .iter()
+        .next()
+        .filter(|_| playing)
+        .map(|(holding, double_hop, boost)| ActionStatus {
+            hop: Some(HopStatus::default()),
+            held: Some(holding.map(|holding| holding.0)),
+            effect: effect_left(double_hop, boost),
+        });
+    status.set_if_neq(now.unwrap_or_default());
 }
 
 /// A ball far below the level has fallen off, even where there's no `fall_zone`.

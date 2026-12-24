@@ -181,6 +181,17 @@ fn button_node() -> Node {
     }
 }
 
+/// For this many more seconds, buttons do nothing. For screens that appear while the player is
+/// still pressing things: the button for hopping also presses the focused button.
+#[derive(Resource, Debug, Default, Clone, Copy, PartialEq)]
+pub struct PressGuard(pub f32);
+
+fn lower_guard(time: Res<Time>, mut guard: ResMut<PressGuard>) {
+    if guard.0 > 0.0 {
+        guard.0 -= time.delta_secs();
+    }
+}
+
 fn tap_button_with(
     label: impl Bundle,
     event: impl Event<Trigger<'static>: Default> + Copy,
@@ -194,9 +205,13 @@ fn tap_button_with(
         // `observe` adds an *entity* observer: it runs only when this button is activated.
         // (A bare `Observer` component here would instead turn the button itself into a global
         // observer of every activation.)
-        observe(move |_: On<Activate>, mut commands: Commands| {
-            commands.trigger(event);
-        }),
+        observe(
+            move |_: On<Activate>, guard: Option<Res<PressGuard>>, mut commands: Commands| {
+                if guard.is_none_or(|guard| guard.0 <= 0.0) {
+                    commands.trigger(event);
+                }
+            },
+        ),
     )
 }
 
@@ -229,6 +244,8 @@ impl Plugin for UiPlugin {
         if !app.is_plugin_added::<InputFocusPlugin>() {
             app.add_plugins(InputFocusPlugin);
         }
+        app.init_resource::<PressGuard>()
+            .add_systems(PreUpdate, lower_guard);
         // After layout, when it's known where the focused button is.
         app.add_systems(
             PostUpdate,
