@@ -8,8 +8,10 @@ Format: `- [ ] **area**: problem — where — (found in)`.
 
 ## Open
 
-- [ ] **next feature**: pickups with temporary effects, such as a hop. Before couch co-op, because a
-  co-op puzzle may need one as its tool — (owner)
+- [ ] **idea**: hold several pickups, or unlock abilities by playing — `src/abilities/pickup.rs` —
+  (owner)
+- [ ] **levels**: the star times of Hop To It, Double Up and Long Jump are estimates; adjust them
+  after playing — `assets/levels/original/set.ron` — (hops and pickups)
 - [ ] putt, bumping: a ball pushed while its player aims, or after their putt has stopped, and then
   stuck in a machine goes back to where it was last putted from, not to where it lay — (review)
 - [ ] putt, bumping: once a stroke has lasted 30 s, a ball that lay still all that time counts as

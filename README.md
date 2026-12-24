@@ -4,7 +4,7 @@ An original tilt-the-world ball-rolling game made with [Bevy] and the [Avian] ph
 hosting several mini-games in one app.
 
 - **Original**: tilt the level to roll your ball, collect coins to open the goal, and reach it
-  before time runs out.
+  before time runs out. Hop over gaps, and pick up a double hop or a boost for the bigger ones.
 - **Putt**: aim, putt, and sink the ball in as few strokes as you can. One to four players take
   turns on a seven-hole course, with a water wheel driven by its river, a windmill whose sails
   push the ball, and tunnels.
@@ -34,6 +34,16 @@ runs: earn the coin star one run and the time stars another. A level keeps a **t
 wins across all profiles, ranked by stars, then time left, then coins. Only wins are recorded;
 quitting a run (Esc) records nothing.
 
+### Pickups
+
+In **Original**, some levels have pickups. Your ball holds one at a time, and you choose when to
+use it:
+
+- **Double hop** (blue): for 10 seconds, the ball can hop once more in mid-air.
+- **Boost** (orange): a second of strong push the way you tilt, trailing a glowing ribbon.
+
+A pickup comes back 10 seconds after it's taken. The next one has to wait until your hands are empty.
+
 ### Putt
 
 **Play the course** asks who's playing (up to four profiles) and, if gamepads are connected, who
@@ -53,6 +63,7 @@ It starts on Bumping with two or more gamepads connected, and on One at a time o
 phone, Bumping means passing it on after nearly every stroke.
 
 - Each hole has a **par**. Stars: one for sinking it, one for par, one for beating par.
+- Each player can **hop** twice on each hole, while their own putt rolls. Hops cost no strokes.
 - Leaving the course costs an extra stroke, and the ball goes back to where it was hit from.
 - Some holes have machines. If one jams your ball, or knocks it away while you aim, it costs
   nothing.
@@ -67,7 +78,11 @@ Tilting (**Original**):
 |------------------|-------------------|------------------|
 | Tilt             | W A S D / arrows  | Left stick       |
 | Turn the camera  | Q / E             | Right stick      |
+| Hop              | Space             | South (A)        |
+| Use a pickup     | F                 | West (X)         |
 | Quit to the menu | Esc               | Start / Select   |
+
+On a touch screen, there are buttons for hopping (right) and for the pickup you hold (left).
 
 On the results screen, Enter (gamepad South) presses the highlighted button: Next after a win,
 Retry after a fall or time-up. R (East) retries and Esc (Start / Select) opens the menu.
@@ -80,6 +95,7 @@ Putting (**Putt**):
 | Power           | Drag further                           | Up / down arrows     | Pull further                 |
 | Putt            | Let go                                 | Space                | South (A)                    |
 | Turn the camera | Drag anywhere else                     | Q / E                | Right stick                  |
+| Hop, while it rolls | The **Hop** button (touch)          | Space                | South (A)                    |
 
 To call a shot off, let go on the **Cancel** button (or tap it), or bring the drag back to the
 ball. The camera also turns while the ball rolls. Esc (Start / Select) quits.
@@ -188,6 +204,7 @@ open a level in TrenchBroom (pick the **bevy-ball** game and point its game path
   - `worldspawn`: the level's geometry.
   - `ball_start`: where the ball starts; its angle is the direction the camera first faces.
   - `coin`: worth `value` coins (default 1).
+  - `pickup`: an ability to hold and use; its `kind` is `double_hop` or `boost`.
   - `goal`: a brush entity; rolling into it wins once enough coins are collected.
   - `hole`: a brush entity filling a putt hole's cup; a ball inside it is sunk.
   - `river`: a box-shaped brush entity (texture it `water`) that floats balls along, `speed` metres
