@@ -301,6 +301,7 @@ fn show_actions(
             hop: Some(HopStatus::default()),
             held: Some(holding.map(|holding| holding.0)),
             effect: effect_left(double_hop, boost),
+            controls: None,
         });
     status.set_if_neq(now.unwrap_or_default());
 }

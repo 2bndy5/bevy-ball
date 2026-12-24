@@ -22,6 +22,7 @@ use crate::{
     camera::PlayerCamera,
     party::{Device, Party, usable},
     tilt::clamp_tilt,
+    ui::PressGuard,
 };
 
 /// A drag that starts this close to the ball aims; others turn the camera. As a fraction of the
@@ -135,6 +136,7 @@ pub struct Devices<'w, 's> {
     cancel: Res<'w, CancelZone>,
     actions: Option<Res<'w, ActionZones>>,
     phase: Option<Res<'w, State<PuttPhase>>>,
+    guard: Option<Res<'w, PressGuard>>,
 }
 
 impl Devices<'_, '_> {
@@ -176,6 +178,12 @@ impl Devices<'_, '_> {
                 .and_then(Window::cursor_position)
                 .is_some_and(|at| self.on_cancel(at));
         tapped || clicked
+    }
+
+    /// Whether pressing the putt button counts yet. It's also the button for hopping, so not just
+    /// after a ball stopped rolling.
+    fn heeds_presses(&self) -> bool {
+        self.guard.as_ref().is_none_or(|guard| guard.0 <= 0.0)
     }
 
     /// Whether the current player just pressed hop, on whatever they play with.
@@ -369,7 +377,7 @@ pub fn read_aim(
         let back = clamp_tilt(Vec2::new(left.x, -left.y), STICK_DEADZONE);
         if let Some(shot) = pulled(back, camera.yaw) {
             stick = Some(shot);
-            if pad.just_pressed(GamepadButton::South) {
+            if pad.just_pressed(GamepadButton::South) && devices.heeds_presses() {
                 shoot = Some(shot);
             }
         }
@@ -380,7 +388,7 @@ pub fn read_aim(
         let axis = |more, less| keys.pressed(more) as i8 as f32 - keys.pressed(less) as i8 as f32;
         let turn = axis(KeyCode::ArrowLeft, KeyCode::ArrowRight);
         let power = axis(KeyCode::ArrowUp, KeyCode::ArrowDown);
-        let putt = keys.just_pressed(KeyCode::Space);
+        let putt = keys.just_pressed(KeyCode::Space) && devices.heeds_presses();
         // The first press only shows the arrow: nobody putts without seeing where to.
         if putt && let Some(shot) = aiming.keys {
             shoot = Some(shot);

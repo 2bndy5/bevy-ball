@@ -700,6 +700,10 @@ fn a_push_drops_the_aim_even_with_a_key_held() {
 fn a_putt_is_not_taken_for_a_push() {
     // With the keys, the putt and the check for pushes happen in the same frame.
     let mut app = aiming_from_a_lie();
+    // Just after a ball stops, Space doesn't count yet.
+    for _ in 0..5 {
+        app.update();
+    }
     app.world_mut()
         .resource_mut::<ButtonInput<KeyCode>>()
         .press(KeyCode::Space);

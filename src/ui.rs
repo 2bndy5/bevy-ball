@@ -186,6 +186,12 @@ fn button_node() -> Node {
 #[derive(Resource, Debug, Default, Clone, Copy, PartialEq)]
 pub struct PressGuard(pub f32);
 
+/// Starts the [`PressGuard`]. Half a second: long enough for the last press of someone still
+/// hopping, and shorter than it takes to read what appeared.
+pub fn guard_presses(mut guard: ResMut<PressGuard>) {
+    guard.0 = 0.5;
+}
+
 fn lower_guard(time: Res<Time>, mut guard: ResMut<PressGuard>) {
     if guard.0 > 0.0 {
         guard.0 -= time.delta_secs();

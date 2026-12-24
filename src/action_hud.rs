@@ -29,6 +29,9 @@ pub struct ActionStatus {
     pub held: Option<Option<PickupKind>>,
     /// Seconds left of the effect the ball is under.
     pub effect: Option<f32>,
+    /// What the current player plays with, if the mini-game knows. Otherwise it's whatever was
+    /// used last.
+    pub controls: Option<Controls>,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -139,7 +142,7 @@ fn show_buttons(
     )>,
     mut zones: ResMut<ActionZones>,
 ) {
-    let touch = *controls == Controls::Touch;
+    let touch = status.controls.unwrap_or(*controls) == Controls::Touch;
     let mut now = ActionZones::default();
     for (button, mut visibility, node, place) in &mut buttons {
         let (show, zone) = match button {
@@ -212,7 +215,7 @@ fn show_hint(
 ) {
     if controls.is_changed() || status.is_changed() {
         for mut line in &mut lines {
-            line.set_if_neq(Text(hint(*controls, &status)));
+            line.set_if_neq(Text(hint(status.controls.unwrap_or(*controls), &status)));
         }
     }
 }
@@ -251,6 +254,7 @@ mod tests {
             hop: Some(HopStatus { left: None }),
             held: Some(held),
             effect,
+            ..default()
         };
         let boost = Some(PickupKind::Boost);
         let hint_for = |controls, status| hint(controls, &status);

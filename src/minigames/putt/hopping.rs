@@ -7,11 +7,18 @@ use super::{
 use crate::{
     abilities::hop::{Hopped, Hopper},
     action_hud::{ActionStatus, HopStatus},
-    party::Party,
+    actions::Controls,
+    party::{Device, Party},
     state::MiniGame,
+    ui::guard_presses,
 };
 
 pub(super) fn build(app: &mut App) {
+    // Whatever comes after a putt uses the same buttons, and the player may still be hopping.
+    for entered in [PuttPhase::Aiming, PuttPhase::Handover, PuttPhase::Scorecard] {
+        let exited = PuttPhase::Rolling;
+        app.add_systems(OnTransition { exited, entered }, guard_presses);
+    }
     app.add_observer(count_hop)
         .add_systems(
             PreUpdate,
@@ -72,6 +79,8 @@ fn show_hops(
     round: Option<Res<PuttRound>>,
     party: Option<Res<Party>>,
     balls: Query<BallParts>,
+    devices: Devices,
+    last_used: Res<Controls>,
     mut status: ResMut<ActionStatus>,
 ) {
     let mut hop = None;
@@ -83,5 +92,16 @@ fn show_hops(
         let left = Some(round.0.hops_left(party.current));
         hop = Some(HopStatus { left });
     }
-    status.set_if_neq(ActionStatus { hop, ..default() });
+    // Players may have a device each. The last one used can be the previous player's.
+    let controls = match devices.current() {
+        Device::Any => None,
+        Device::Gamepad(_) => Some(Controls::Gamepad),
+        Device::KeyboardPointer if *last_used == Controls::Touch => None,
+        Device::KeyboardPointer => Some(Controls::Keyboard),
+    };
+    status.set_if_neq(ActionStatus {
+        hop,
+        controls,
+        ..default()
+    });
 }
