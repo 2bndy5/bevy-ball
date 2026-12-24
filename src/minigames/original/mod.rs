@@ -12,7 +12,11 @@ use bevy::prelude::*;
 use bevy_trenchbroom::physics::SceneCollidersReady;
 
 use crate::{
-    abilities::hop::Hopper,
+    abilities::{
+        hop::Hopper,
+        pickup::{Spend, TakeSystems},
+        ribbon::Ribbon,
+    },
     actions::{ActionInput, ActionSystems},
     ball::Ball,
     camera::PlayerCamera,
@@ -117,6 +121,7 @@ impl Plugin for OriginalPlugin {
                     .chain()
                     .run_if(in_state(OriginalPhase::Running)),
             )
+            .configure_sets(Update, TakeSystems.run_if(in_state(OriginalPhase::Running)))
             .add_systems(
                 PreUpdate,
                 pass_on_presses
@@ -256,13 +261,20 @@ fn handle_contacts(
 }
 
 /// Players' action buttons go to their balls, while the attempt lasts.
-fn pass_on_presses(players: Query<&ActionInput>, mut balls: Query<(&Ball, &mut Hopper)>) {
-    for (ball, mut hopper) in &mut balls {
+fn pass_on_presses(
+    players: Query<&ActionInput>,
+    mut balls: Query<(Entity, &Ball, &mut Hopper)>,
+    mut commands: Commands,
+) {
+    for (entity, ball, mut hopper) in &mut balls {
         let Ok(input) = players.get(ball.player) else {
             continue;
         };
         if input.hop {
             hopper.press();
+        }
+        if input.spend {
+            commands.trigger(Spend { ball: entity });
         }
     }
 }
@@ -464,11 +476,14 @@ fn results_input(
     }
 }
 
+/// Picks out what an attempt leaves behind besides the level: balls, and the ribbons after them.
+type Leftover = Or<(With<Ball>, With<Ribbon>)>;
+
 /// Leaving "original" (back to the menu): remove the level, balls, cameras and the attempt.
 fn leave_original(
     mut commands: Commands,
     roots: Query<Entity, With<LevelRoot>>,
-    balls: Query<Entity, With<Ball>>,
+    balls: Query<Entity, Leftover>,
     cameras: Query<Entity, With<PlayerCamera>>,
 ) {
     despawn_level(&mut commands, &roots);
@@ -491,7 +506,7 @@ fn restart(
     set_assets: &Assets<LevelSet>,
     current: CurrentLevel,
     roots: &Query<Entity, With<LevelRoot>>,
-    balls: &Query<Entity, With<Ball>>,
+    balls: &Query<Entity, Leftover>,
     next_phase: &mut NextState<OriginalPhase>,
 ) {
     despawn_level(commands, roots);
@@ -514,7 +529,7 @@ fn retry_level(
     set_assets: Res<Assets<LevelSet>>,
     current: Res<CurrentLevel>,
     roots: Query<Entity, With<LevelRoot>>,
-    balls: Query<Entity, With<Ball>>,
+    balls: Query<Entity, Leftover>,
     mut next_phase: ResMut<NextState<OriginalPhase>>,
 ) {
     restart(
@@ -538,7 +553,7 @@ fn next_level(
     set_assets: Res<Assets<LevelSet>>,
     mut current: ResMut<CurrentLevel>,
     roots: Query<Entity, With<LevelRoot>>,
-    balls: Query<Entity, With<Ball>>,
+    balls: Query<Entity, Leftover>,
     mut next_phase: ResMut<NextState<OriginalPhase>>,
 ) {
     let count = sets
@@ -876,6 +891,68 @@ mod tests {
         app.update();
         app.world_mut().entity_mut(player).remove::<ActionInput>();
         app.world().get::<Hopper>(ball).unwrap().pressed()
+    }
+
+    #[test]
+    fn spending_reaches_the_players_ball() {
+        #[derive(Resource, Default)]
+        struct Spent(Vec<Entity>);
+        let (mut app, ball) = app(0);
+        app.init_resource::<Spent>()
+            .add_observer(|spend: On<Spend>, mut spent: ResMut<Spent>| spent.0.push(spend.ball));
+        let player = app.world().get::<Ball>(ball).unwrap().player;
+        app.world_mut().entity_mut(player).insert(ActionInput {
+            spend: true,
+            ..default()
+        });
+        app.update();
+        assert_eq!(app.world().resource::<Spent>().0, [ball]);
+    }
+
+    /// Playing with a boosted ball that holds something, and the ribbon it leaves.
+    fn boosting() -> App {
+        use crate::{
+            abilities::{boost::Boost, pickup::Holding},
+            level::PickupKind,
+        };
+        let mut app = app_with_set(0);
+        let player = app.world_mut().spawn_empty().id();
+        app.world_mut().spawn((
+            Ball { player },
+            Transform::default(),
+            Boost { left: 1.0 },
+            Holding(PickupKind::Boost),
+        ));
+        app.update();
+        assert_eq!(leftovers(&mut app), 2);
+        app
+    }
+
+    /// How many things there are that belong to an attempt in progress.
+    fn leftovers(app: &mut App) -> usize {
+        app.world_mut()
+            .query_filtered::<(), Leftover>()
+            .iter(app.world())
+            .count()
+    }
+
+    #[test]
+    fn a_new_attempt_starts_without_effects() {
+        let mut app = boosting();
+        app.world_mut().trigger(RetryLevel);
+        app.update();
+        assert_eq!(leftovers(&mut app), 0);
+
+        let mut app = boosting();
+        app.world_mut().trigger(NextLevel);
+        app.update();
+        assert_eq!(leftovers(&mut app), 0);
+
+        let mut app = boosting();
+        app.world_mut().trigger(BackToMenu);
+        app.update();
+        app.update();
+        assert_eq!(leftovers(&mut app), 0);
     }
 
     #[test]

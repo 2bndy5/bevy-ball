@@ -22,7 +22,8 @@ pub mod entities;
 mod validate;
 
 pub use entities::{
-    BallStart, Coin, Cover, FallZone, Goal, Hole, River, WaterWheel, Windmill, Worldspawn,
+    BallStart, Coin, Cover, FallZone, Goal, Hole, Pickup, PickupKind, River, WaterWheel, Windmill,
+    Worldspawn,
 };
 
 /// How many TrenchBroom map units make one metre (one Bevy unit).
@@ -237,12 +238,14 @@ impl Plugin for LevelPlugin {
             .register_type::<Goal>()
             .register_type::<Hole>()
             .register_type::<Coin>()
+            .register_type::<Pickup>()
             .register_type::<FallZone>()
             .register_type::<Cover>()
             .register_type::<River>()
             .register_type::<WaterWheel>()
             .register_type::<Windmill>();
 
+        app.add_plugins(crate::abilities::pickup::pickup_assets_plugin);
         app.init_asset::<LevelSet>()
             .init_asset_loader::<LevelSetLoader>()
             .init_resource::<LevelSets>()
