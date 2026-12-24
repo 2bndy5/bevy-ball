@@ -10,7 +10,7 @@ use super::{
 use crate::{
     icons,
     menu::BackToMenu,
-    party::{Device, Party},
+    party::{Device, Party, colour},
     progress::stars_for_hole,
     state::MiniGame,
     ui::{
@@ -19,6 +19,8 @@ use crate::{
     },
 };
 
+/// How wide a player's coloured dot is.
+const SWATCH_SIZE: f32 = 14.0;
 /// How long an announcement stays up, in seconds.
 const ANNOUNCE_SECS: f32 = 2.0;
 const GOLD: Color = Color::srgb(1.0, 0.85, 0.3);
@@ -51,7 +53,8 @@ pub fn build(app: &mut App) {
         .add_systems(OnEnter(PuttPhase::Scorecard), spawn_scorecard)
         .add_systems(
             Update,
-            (update_hud, show_cancel, fade_banner).run_if(in_state(MiniGame::Putt)),
+            ((update_hud, show_turn_swatch), show_cancel, fade_banner)
+                .run_if(in_state(MiniGame::Putt)),
         );
 }
 
@@ -80,7 +83,14 @@ fn spawn_hud(mut commands: Commands) {
         },
         children![
             (HudField::Title, label("", 28.0)),
-            (HudField::Turn, label("", 32.0)),
+            (
+                Node {
+                    align_items: AlignItems::Center,
+                    column_gap: px(8),
+                    ..default()
+                },
+                children![(TurnSwatch, swatch(0)), (HudField::Turn, label("", 32.0)),],
+            ),
             // Tap-only (see `tap_button`): Space or a gamepad's South must not quit.
             (
                 tap_button(with_icon(icons::MENU, "Menu"), BackToMenu),
@@ -215,6 +225,55 @@ fn update_hud(
         // Only marks the text changed (and re-laid-out) when it differs.
         text.set_if_neq(Text(new));
     }
+}
+
+/// Shows the current player's colour next to their name, if there's more than one player.
+fn show_turn_swatch(
+    party: Option<Res<Party>>,
+    phase: Res<State<PuttPhase>>,
+    mut swatches: Query<(&mut Swatch, &mut Node, &mut BackgroundColor), With<TurnSwatch>>,
+) {
+    let Some(party) = party else { return };
+    let playing = matches!(phase.get(), PuttPhase::Aiming | PuttPhase::Rolling);
+    for (mut swatch, mut node, mut background) in &mut swatches {
+        let display = if playing && party.members.len() > 1 {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        if node.display != display {
+            node.display = display;
+        }
+        if swatch.set_if_neq(Swatch(party.current)) {
+            background.0 = colour(party.current);
+        }
+    }
+}
+
+/// A round dot in a player's colour, next to their name.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Swatch(pub usize);
+
+/// The [`Swatch`] in the turn line.
+#[derive(Component, Debug)]
+pub struct TurnSwatch;
+
+fn swatch_node() -> Node {
+    Node {
+        width: px(SWATCH_SIZE),
+        height: px(SWATCH_SIZE),
+        flex_shrink: 0.0,
+        border_radius: BorderRadius::MAX,
+        ..default()
+    }
+}
+
+fn swatch(player: usize) -> impl Bundle {
+    (
+        Swatch(player),
+        swatch_node(),
+        BackgroundColor(colour(player)),
+    )
 }
 
 /// A dimmed full-window panel that lasts as long as `phase`.
@@ -377,7 +436,19 @@ fn spawn_scorecard(
                 for (i, line) in scorecard(round, &names).into_iter().enumerate() {
                     // The first two lines are the heading and the pars.
                     let won = i >= 2 && winners.contains(&(i - 2));
-                    card.spawn(coloured_label(line, 26.0, if won { GOLD } else { TEXT }));
+                    card.spawn(Node {
+                        align_items: AlignItems::Center,
+                        column_gap: px(6),
+                        ..default()
+                    })
+                    .with_children(|row| {
+                        // Every line has something in front, so the columns line up.
+                        match i.checked_sub(2) {
+                            Some(player) if names.len() > 1 => row.spawn(swatch(player)),
+                            _ => row.spawn(swatch_node()),
+                        };
+                        row.spawn(coloured_label(line, 24.0, if won { GOLD } else { TEXT }));
+                    });
                 }
             });
         }
@@ -447,7 +518,7 @@ mod tests {
             if player != 1 {
                 round.sink(player);
             }
-            round.settle(player);
+            round.settle(player, &[]);
         }
         round
     }
@@ -487,6 +558,7 @@ mod tests {
                 })
                 .collect(),
             current: 0,
+            order: crate::party::TurnOrder::OneAtATime,
         };
         assert_eq!(
             result_text(&round(), &party(&["Ana", "Bo", "Cy"])),

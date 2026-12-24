@@ -7,6 +7,7 @@ use crate::{
     input::Player,
     level::{BallStart, CurrentLevel, LevelRoot},
     minigames::MiniGameKind,
+    party::{COLOURS, MAX_PLAYERS},
 };
 
 /// The ball's radius in metres.
@@ -83,6 +84,11 @@ const SEAM_MAX_TILT: f32 = std::f32::consts::FRAC_PI_3;
 #[derive(Component, Debug, Clone, Copy)]
 pub struct WallBounce(pub f32);
 
+/// How much of their speed two balls keep when they hit each other (0 to 1), if both have this.
+/// Without it they'd thud together like a ball landing on a floor.
+#[derive(Component, Debug, Clone, Copy)]
+pub struct BallBounce(pub f32);
+
 /// Contacts whose normal points less upwards or downwards than this are with walls.
 const WALL_MAX_NORMAL_Y: f32 = 0.3;
 
@@ -104,14 +110,28 @@ const WALL_MAX_NORMAL_Y: f32 = 0.3;
 /// its contact point is still ahead of the ball, where a rolling ball's surface moves *down*,
 /// so the solver pushes up hard there.) A face contact (such as rolling into a real ramp) is never changed, and nor is an edge
 /// with no face beside it (rolling off a real drop).
+///
+/// Two balls with [`BallBounce`] click apart here too, without friction: the front of a rolling
+/// ball turns downwards, so friction would press the other ball down and let this one climb it.
 #[derive(SystemParam)]
 pub struct BallContactHooks<'w, 's> {
     balls: Query<'w, 's, Option<&'static WallBounce>, With<Ball>>,
+    bouncy: Query<'w, 's, &'static BallBounce>,
     bodies: Query<'w, 's, &'static RigidBody>,
 }
 
 impl CollisionHooks for BallContactHooks<'_, '_> {
     fn modify_contacts(&self, contacts: &mut ContactPair, _commands: &mut Commands) -> bool {
+        if let Ok([a, b]) = self
+            .bouncy
+            .get_many([contacts.collider1, contacts.collider2])
+        {
+            for manifold in &mut contacts.manifolds {
+                manifold.restitution = a.0.min(b.0);
+                manifold.friction = 0.0;
+            }
+            return true;
+        }
         // Only levels have seams and walls: contacts with moving things stay as they are.
         let still = |body: Option<Entity>| {
             body.is_none_or(|body| self.bodies.get(body).is_ok_and(RigidBody::is_static))
@@ -167,11 +187,17 @@ fn smooth_seams(manifolds: &mut Vec<ContactManifold>) {
     manifolds.retain(|manifold| !is_seam(manifold));
 }
 
+/// Which player's colour a ball has (an index into [`crate::party::COLOURS`]). Without one it's
+/// the first.
+#[derive(Component, Debug, Clone, Copy)]
+pub struct BallColour(pub usize);
+
 /// Look of the balls, created when there's a renderer.
 #[derive(Resource)]
 struct BallAssets {
     mesh: Handle<Mesh>,
-    material: Handle<StandardMaterial>,
+    /// One for each of [`COLOURS`].
+    materials: [Handle<StandardMaterial>; MAX_PLAYERS],
 }
 
 /// Spawns balls when a level is ready, and gives them their look.
@@ -199,44 +225,53 @@ fn create_ball_assets(
         render::render_resource::{Extent3d, TextureDimension, TextureFormat},
     };
     // A two-tone checker, so you can see the ball roll.
-    let (width, height, cell) = (64u32, 32u32, 8u32);
-    let mut data = Vec::with_capacity((width * height * 4) as usize);
-    for y in 0..height {
-        for x in 0..width {
-            let light = (x / cell + y / cell).is_multiple_of(2);
-            data.extend_from_slice(if light {
-                &[235, 80, 60, 255]
-            } else {
-                &[250, 240, 230, 255]
-            });
+    let mut checker = |colour: [u8; 3]| {
+        let (width, height, cell) = (64u32, 32u32, 8u32);
+        let mut data = Vec::with_capacity((width * height * 4) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                let light = (x / cell + y / cell).is_multiple_of(2);
+                let [r, g, b] = if light { colour } else { [250, 240, 230] };
+                data.extend_from_slice(&[r, g, b, 255]);
+            }
         }
-    }
-    let image = Image::new(
-        Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        },
-        TextureDimension::D2,
-        data,
-        TextureFormat::Rgba8UnormSrgb,
-        RenderAssetUsages::RENDER_WORLD,
-    );
+        let image = Image::new(
+            Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            TextureDimension::D2,
+            data,
+            TextureFormat::Rgba8UnormSrgb,
+            RenderAssetUsages::RENDER_WORLD,
+        );
+        images.add(image)
+    };
     commands.insert_resource(BallAssets {
         mesh: meshes.add(Sphere::new(BALL_RADIUS).mesh().uv(32, 16)),
-        material: materials.add(StandardMaterial {
-            base_color_texture: Some(images.add(image)),
-            perceptual_roughness: 0.4,
-            ..default()
+        materials: COLOURS.map(|colour| {
+            materials.add(StandardMaterial {
+                base_color_texture: Some(checker(colour)),
+                perceptual_roughness: 0.4,
+                ..default()
+            })
         }),
     });
 }
 
-fn dress_ball(add: On<Add<Ball>>, assets: Option<Res<BallAssets>>, mut commands: Commands) {
+fn dress_ball(
+    add: On<Add<Ball>>,
+    colours: Query<&BallColour>,
+    assets: Option<Res<BallAssets>>,
+    mut commands: Commands,
+) {
     let Some(assets) = assets else { return };
+    // Everything a ball is spawned with is there by the time this observer runs.
+    let colour = colours.get(add.entity).map_or(0, |colour| colour.0);
     commands.entity(add.entity).insert((
         Mesh3d(assets.mesh.clone()),
-        MeshMaterial3d(assets.material.clone()),
+        MeshMaterial3d(assets.materials[colour % MAX_PLAYERS].clone()),
     ));
 }
 
@@ -340,6 +375,30 @@ pub(crate) mod tests {
         // drive the app with `update`, so call it ourselves.
         app.finish();
         app
+    }
+
+    #[test]
+    fn each_colour_has_its_own_material() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default(), BallPlugin))
+            .init_asset::<Mesh>()
+            .init_asset::<Image>()
+            .init_asset::<StandardMaterial>();
+        ball_assets_plugin(&mut app);
+        app.update();
+        let player = app.world_mut().spawn_empty().id();
+        let looks = [None, Some(0), Some(1), Some(2), Some(3)].map(|colour| {
+            let mut ball = app.world_mut().spawn_empty();
+            match colour {
+                Some(colour) => ball.insert((BallColour(colour), Ball { player })),
+                None => ball.insert(Ball { player }),
+            };
+            let look = ball.get::<MeshMaterial3d<StandardMaterial>>();
+            look.expect("dressed").0.id()
+        });
+        assert_eq!(looks[0], looks[1], "red is the usual ball");
+        let different: std::collections::HashSet<_> = looks.into_iter().collect();
+        assert_eq!(different.len(), 4);
     }
 
     fn spawn_player(app: &mut App, tilt: Vec2) -> Entity {

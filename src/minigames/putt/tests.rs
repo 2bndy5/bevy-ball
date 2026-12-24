@@ -11,7 +11,10 @@ use crate::{
     ui::{ButtonRole, DefaultFocus},
 };
 
+mod bumps;
+
 const TEE: Vec3 = Vec3::new(1.0, 0.0, 2.0);
+const CUP: Vec3 = Vec3::new(1.0, -0.5, -20.0);
 
 /// The menu, with a two-hole course (pars 2 and 3) and profiles Ana (active) and Bo.
 fn app() -> App {
@@ -74,6 +77,12 @@ fn ready(app: &mut App) {
         GlobalTransform::from_translation(TEE),
         ChildOf(root),
     ));
+    app.world_mut().spawn((
+        Hole,
+        Collider::cuboid(0.75, 0.375, 0.75),
+        GlobalTransform::from_translation(CUP),
+        ChildOf(root),
+    ));
     app.world_mut().trigger(SceneCollidersReady {
         scene_root_entity: root,
         collider_entities: vec![],
@@ -89,6 +98,10 @@ fn course(devices: [Device; 2]) -> App {
 }
 
 fn start_with(app: &mut App, devices: [Device; 2]) {
+    start_in_order(app, devices, TurnOrder::OneAtATime);
+}
+
+fn start_in_order(app: &mut App, devices: [Device; 2], order: TurnOrder) {
     let member = |profile: &str, device| Member {
         profile: profile.into(),
         device,
@@ -96,6 +109,7 @@ fn start_with(app: &mut App, devices: [Device; 2]) {
     app.insert_resource(Party {
         members: vec![member("Ana", devices[0]), member("Bo", devices[1])],
         current: 0,
+        order,
     });
     app.world_mut().trigger(StartCourse);
     app.update();
@@ -706,4 +720,52 @@ fn a_ball_pushed_off_remembers_the_last_putt() {
     };
     stop_at(&mut app, Vec3::ZERO, held);
     assert_eq!(balls(&mut app), [(0, TEE + Vec3::Y * BALL_RADIUS, 0.0)]);
+}
+
+/// Whose colour the turn line shows, if any.
+fn turn_swatch(app: &mut App) -> Option<usize> {
+    app.update();
+    let mut query = app
+        .world_mut()
+        .query_filtered::<(&hud::Swatch, &Node), With<hud::TurnSwatch>>();
+    let shown = |(_, node): &(&hud::Swatch, &Node)| node.display != Display::None;
+    query.iter(app.world()).find(shown).map(|(dot, _)| dot.0)
+}
+
+#[test]
+fn the_turn_line_shows_the_players_colour() {
+    let mut app = course(SHARED);
+    app.world_mut().trigger(TakeTurn);
+    app.update();
+    assert_eq!(turn_swatch(&mut app), Some(0));
+    ace(&mut app);
+    app.world_mut().trigger(TakeTurn);
+    app.update();
+    assert_eq!(turn_swatch(&mut app), Some(1));
+    assert_eq!(turn_swatch(&mut practice()), None, "alone there's no need");
+}
+
+#[test]
+fn balls_and_the_scorecard_have_everyones_colour() {
+    let mut app = course(SHARED);
+    let mut colours = Vec::new();
+    for _ in 0..2 {
+        let mut balls = app
+            .world_mut()
+            .query::<(&PuttBall, &crate::ball::BallColour)>();
+        colours.extend(
+            balls
+                .iter(app.world())
+                .map(|(ball, dot)| (ball.member, dot.0)),
+        );
+        ace(&mut app);
+    }
+    assert_eq!(colours, [(0, 0), (1, 1)]);
+    assert_eq!(phase(&app), PuttPhase::Scorecard);
+    let mut dots = app
+        .world_mut()
+        .query_filtered::<&hud::Swatch, Without<hud::TurnSwatch>>();
+    let mut dots: Vec<usize> = dots.iter(app.world()).map(|dot| dot.0).collect();
+    dots.sort();
+    assert_eq!(dots, [0, 1]);
 }

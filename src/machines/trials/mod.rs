@@ -24,6 +24,7 @@ use crate::{
     state::StatePlugin,
 };
 
+mod bumping;
 mod tunnels;
 mod watermill;
 mod windmill;
@@ -39,6 +40,8 @@ const RATE: f32 = 60.0;
 struct Reports {
     sunk: bool,
     off: bool,
+    /// Whose balls did either.
+    done: Vec<usize>,
 }
 
 /// How a roll ended.
@@ -92,8 +95,14 @@ impl Course {
             .add_plugins((StatePlugin, LevelPlugin, MachinePlugin))
             .init_resource::<Save>()
             .init_resource::<Reports>()
-            .add_observer(|_: On<Sunk>, mut reports: ResMut<Reports>| reports.sunk = true)
-            .add_observer(|_: On<OffCourse>, mut reports: ResMut<Reports>| reports.off = true);
+            .add_observer(|sunk: On<Sunk>, mut reports: ResMut<Reports>| {
+                reports.sunk = true;
+                reports.done.push(sunk.member);
+            })
+            .add_observer(|off: On<OffCourse>, mut reports: ResMut<Reports>| {
+                reports.off = true;
+                reports.done.push(off.member);
+            });
             physics::build(app);
         });
         #[derive(Resource)]
@@ -129,17 +138,23 @@ impl Course {
         let world = self.app.world_mut();
         world.try_despawn(self.ball).ok();
         world.insert_resource(Reports::default());
+        self.ball = self.spawn_ball(0, from_map(at) + Vec3::Y * BALL_RADIUS);
+        self.run(0.2);
+    }
+
+    /// Another ball, with its centre at `at` in the game's own coordinates.
+    fn spawn_ball(&mut self, member: usize, at: Vec3) -> Entity {
+        let world = self.app.world_mut();
         let player = world.spawn_empty().id();
-        self.ball = world
+        world
             .spawn((
                 Ball { player },
-                PuttBall { member: 0 },
+                PuttBall { member },
                 ball_bundle(BALL_RADIUS),
-                Transform::from_translation(from_map(at) + Vec3::Y * BALL_RADIUS),
+                Transform::from_translation(at),
             ))
             .insert(surface())
-            .id();
-        self.run(0.2);
+            .id()
     }
 
     /// Where the ball is, on the map.

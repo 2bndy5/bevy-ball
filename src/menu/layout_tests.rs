@@ -242,6 +242,10 @@ fn every_other_screen_fits() {
         settle(&mut app);
         app.update();
         assert_fits(&mut app, size, "Party");
+        // The longer of the two turn orders is showing: there's no gamepad.
+        let mut texts = app.world_mut().query::<&Text>();
+        let shown = |text: &Text| text.0 == "Turns: One at a time";
+        assert!(texts.iter(app.world()).any(shown));
     }
 }
 
@@ -350,19 +354,20 @@ fn results_fit() {
 fn putt_scorecards_fit() {
     use crate::minigames::putt::{PuttPhase, PuttRound, StartCourse, round::Round};
     for size in SIZES {
-        let mut app = laid_out(size, &[LONG_NAME, "Al"]);
+        let mut app = laid_out(size, &[LONG_NAME, "Al", "Bo", "Cy"]);
         app.insert_resource(crate::party::Party {
-            members: [LONG_NAME, "Al"]
+            members: [LONG_NAME, "Al", "Bo", "Cy"]
                 .map(|name| crate::party::Member {
                     profile: name.into(),
                     device: crate::party::Device::Any,
                 })
                 .into(),
             current: 0,
+            order: crate::party::TurnOrder::OneAtATime,
         });
         app.world_mut().trigger(StartCourse);
         settle(&mut app);
-        app.insert_resource(PuttRound(Round::new(2, vec![3; 7])));
+        app.insert_resource(PuttRound(Round::new(4, vec![3; 7])));
         app.world_mut()
             .resource_mut::<NextState<PuttPhase>>()
             .set(PuttPhase::Scorecard);
@@ -385,9 +390,9 @@ fn putt_scorecards_fit() {
         // "Al" is short, but every line is padded to the same length.
         for line in ["Hole  ", LONG_NAME, "Al  "] {
             let height = height(line);
-            // One line is about 1.2 times the text size of 26.
+            // One line is about 1.2 times the text size of 24.
             assert!(
-                height < 26.0 * 1.8 * scale,
+                height < 24.0 * 1.8 * scale,
                 "wraps at {size:?}: {line} {height}"
             );
         }

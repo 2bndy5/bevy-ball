@@ -188,8 +188,9 @@ trenchbroom/         generated game config (see nur tasks); gitignored or commit
 5. wasm motion sensors + GH Pages deploy.
 6. Android build + sensors. Postponed: the browser build is enough on phones for now, so
    milestone 7 comes first.
-7. Game features: putt (in three parts, see its design), then couch co-op, party mini-games,
-   art passes.
+7. Game features: putt (in three parts, see its design), then pickups with temporary effects (such as
+   a hop) **(owner)**: before couch co-op, because a co-op puzzle may need one as its tool. Then
+   couch co-op, party mini-games, art passes.
 
 ## Left to the builder
 

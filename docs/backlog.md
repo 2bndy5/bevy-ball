@@ -8,6 +8,16 @@ Format: `- [ ] **area**: problem — where — (found in)`.
 
 ## Open
 
+- [ ] **next feature**: pickups with temporary effects, such as a hop. Before couch co-op, because a
+  co-op puzzle may need one as its tool — (owner)
+- [ ] putt, bumping: a ball pushed while its player aims, or after their putt has stopped, and then
+  stuck in a machine goes back to where it was last putted from, not to where it lay — (review)
+- [ ] putt, bumping: once a stroke has lasted 30 s, a ball that lay still all that time counts as
+  stuck the moment something touches it — (review)
+- [ ] putt, bumping: after a tee shot goes off, that player's next turn faces the cup, not the
+  start's way (seen on the dogleg) — (review)
+- [ ] putt: the scorecard of a lone player has an empty space where the colour dot goes — (review)
+- [ ] putt, tests: `another_ball_moving_doesnt_spoil_the_aim` never checks the aim — (review)
 - [ ] **comments**: `tilt.rs` module doc says "plain math with no ECS", but the file also holds
   `TiltPlugin` and `apply_tilt_gravity` — `src/tilt.rs` — (M1–3 review)
 - [ ] **comments**: `ball.rs` says colliders arrive "a few frames after" the meshes; really the
